@@ -1,0 +1,247 @@
+#include "dooya_bidir.h"
+
+#include <algorithm>
+
+#include "esphome/core/hal.h"
+#include "esphome/core/log.h"
+
+namespace esphome::dooya_bidir {
+
+static const char *const TAG = "dooya_bidir";
+
+void DooyaBidir::setup() {
+  if (this->address_ == 0) {
+    // No address configured: use the last 4 bytes of the MAC, so it stays the same across reflashes.
+    uint8_t mac[6];
+    get_mac_address_raw(mac);
+    this->address_ = encode_uint32(mac[2], mac[3], mac[4], mac[5]);
+    if (this->address_ == 0xFFFFFFFF)  // reserved (broadcast)
+      this->address_ ^= 1;
+    this->address_from_mac_ = true;
+  }
+  if (!this->key_set_)
+    key_from_bytes(DOOYA_DEFAULT_KEY, this->key_);
+  this->parent_->register_listener(this);
+  this->disable_loop();  // only runs while there's something to send or wait for
+
+  // Ask every motor for its position once, so entities start with real values
+  for (auto *motor : this->motors_)
+    motor->read_position();
+}
+
+void DooyaBidir::dump_config() {
+  ESP_LOGCONFIG(TAG, "Dooya BiDir:");
+  ESP_LOGCONFIG(TAG, "  Address: %08" PRIX32 "%s", this->address_,
+                this->address_from_mac_ ? " (from MAC; set `address: 0x...` to keep it when changing boards)" : "");
+  for (auto *motor : this->motors_)
+    ESP_LOGCONFIG(TAG, "  Motor '%s': %08" PRIX32, motor->get_name(), motor->get_address());
+}
+
+void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset, float rssi, uint8_t lqi) {
+  char hex[format_hex_pretty_size(64)];
+  ESP_LOGV(TAG, "RX raw (%u B, rssi %.1f, lqi %u): %s", (unsigned) packet.size(), rssi, lqi,
+           format_hex_pretty_to(hex, packet.data(), packet.size(), ' '));
+
+  // In variable-length mode the CC1101 strips the length byte (and Dooya's CRC isn't delivered):
+  // rebuild [length][body] for decode().
+  uint8_t frame[1 + MAX_BODY];
+  if (packet.size() > MAX_BODY)
+    return;
+  frame[0] = static_cast<uint8_t>(packet.size());
+  std::copy(packet.begin(), packet.end(), frame + 1);
+
+  Message msg;
+  if (!decode(frame, packet.size() + 1, this->key_, msg)) {
+    ESP_LOGD(TAG, "RX undecodable packet (%u B)", (unsigned) packet.size());
+    return;
+  }
+
+  auto *motor = this->get_motor(msg.src);
+  ESP_LOGD(TAG, "RX %08" PRIX32 " (%s) -> %08" PRIX32 ": %s", msg.src, motor != nullptr ? motor->get_name() : "unknown",
+           msg.dst, format_hex_pretty_to(hex, msg.payload.data(), msg.payload.size(), ' '));
+
+  if (msg.dst != this->address_)
+    return;
+
+  if (msg.type == PacketType::TWOWAY)
+    this->send_ack_(msg);  // immediately, never queued
+
+  this->check_in_flight_(msg);
+
+  if (motor != nullptr)
+    motor->on_message(msg, rssi);
+}
+
+DooyaMotor *DooyaBidir::get_motor(uint32_t address) const {
+  for (auto *motor : this->motors_) {
+    if (motor->get_address() == address)
+      return motor;
+  }
+  return nullptr;
+}
+
+void DooyaMotor::on_message(const Message &msg, float rssi) {
+  for (auto *device : this->devices_)
+    device->on_message(msg, rssi);
+
+  ReadReply reply;
+  if (!parse_read_reply(msg, reply))
+    return;
+  const uint8_t fields = apply_read_reply(reply, this->state_);
+  if (fields != 0) {
+    for (auto *device : this->devices_)
+      device->on_state_changed(this->state_, fields);
+  }
+}
+
+bool DooyaMotor::send_action(DooyaAction action) {
+  return this->parent_->send(make_action(this->parent_->get_address(), this->address_, action));
+}
+
+bool DooyaMotor::send_move(float position_percent) {
+  int pos = static_cast<int>(position_percent + 0.5f);
+  return this->parent_->send(make_move(this->parent_->get_address(), this->address_, pos, -1));
+}
+
+bool DooyaMotor::read(uint8_t reg, uint8_t len) {
+  return this->parent_->send(make_read(this->parent_->get_address(), this->address_, len, reg));
+}
+
+bool DooyaMotor::read_position() { return this->read(REG_STATUS, 3); }
+
+bool DooyaBidir::send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway) {
+  Message msg;
+  msg.type = twoway ? PacketType::TWOWAY : PacketType::ONEWAY;
+  msg.dst = dst;
+  msg.groups = 1;  // TODO: confirm
+  msg.payload = payload;
+  return this->send(std::move(msg));
+}
+
+bool DooyaBidir::send(Message msg) {
+  if (msg.payload.empty())
+    return false;  // e.g. make_move() with nothing to do
+  msg.src = this->address_;
+  const uint32_t dst = msg.dst;
+  const bool twoway = msg.type == PacketType::TWOWAY;
+  const auto &payload = msg.payload;
+
+  TxRequest req;
+  req.dst = dst;
+  req.frame = encode(msg, this->key_);
+  if (req.frame.empty()) {
+    ESP_LOGW(TAG, "encode() failed");
+    return false;
+  }
+  req.is_move = payload.size() >= 2 && payload[0] == OP_COMMAND && payload[1] == CMD_MOVE;
+  if (!twoway) {
+    req.await = Await::NOTHING;
+  } else if (payload.size() >= 3 && payload[0] == OP_READ) {
+    req.await = Await::READ_REPLY;
+    req.read_reg = payload[2];
+  } else {
+    req.await = Await::ACK;
+  }
+
+  // A newer move replaces a queued (not yet sent) move to the same motor
+  if (req.is_move) {
+    for (auto &queued : this->queue_) {
+      if (queued.is_move && queued.dst == dst) {
+        queued = std::move(req);
+        return true;
+      }
+    }
+  }
+
+  if (this->queue_.size() >= MAX_QUEUE) {
+    ESP_LOGW(TAG, "TX queue full, dropping packet to %08" PRIX32, dst);
+    return false;
+  }
+  this->queue_.push_back(std::move(req));
+  this->enable_loop();
+  return true;
+}
+
+void DooyaBidir::loop() {
+  if (this->in_flight_.has_value()) {
+    auto &req = *this->in_flight_;
+    const uint32_t timeout = req.acked ? REPLY_TIMEOUT_MS : ACK_TIMEOUT_MS;
+    if (millis() - this->sent_at_ < timeout)
+      return;  // still waiting
+    if (req.attempts < MAX_ATTEMPTS) {
+      ESP_LOGD(TAG, "No %s from %08" PRIX32 ", retrying (%u/%u)", req.acked ? "reply" : "ACK", req.dst,
+               req.attempts + 1, MAX_ATTEMPTS);
+      req.acked = false;
+      this->transmit_in_flight_();
+      return;
+    }
+    ESP_LOGW(TAG, "No %s from %08" PRIX32 " after %u attempts, giving up", req.acked ? "reply" : "ACK", req.dst,
+             MAX_ATTEMPTS);
+    this->finish_in_flight_();
+  }
+
+  if (this->queue_.empty()) {
+    this->disable_loop();
+    return;
+  }
+  this->in_flight_ = std::move(this->queue_.front());
+  this->queue_.pop_front();
+  this->transmit_in_flight_();
+}
+
+void DooyaBidir::transmit_in_flight_() {
+  auto &req = *this->in_flight_;
+  req.attempts++;
+  if (!this->transmit_frame_(req.frame))
+    ESP_LOGW(TAG, "Transmit to %08" PRIX32 " failed", req.dst);
+  this->sent_at_ = millis();
+  if (req.await == Await::NOTHING)
+    this->finish_in_flight_();
+}
+
+// Called for every decoded packet addressed to us: does it complete the request in flight?
+void DooyaBidir::check_in_flight_(const Message &msg) {
+  if (!this->in_flight_.has_value() || msg.src != this->in_flight_->dst)
+    return;
+  auto &req = *this->in_flight_;
+
+  if (req.await == Await::ACK && msg.type == PacketType::ACK) {
+    this->finish_in_flight_();
+  } else if (req.await == Await::READ_REPLY) {
+    ReadReply reply;
+    if (parse_read_reply(msg, reply) && reply.reg == req.read_reg) {
+      this->finish_in_flight_();
+    } else if (msg.type == PacketType::ACK && !req.acked) {
+      req.acked = true;  // now wait up to REPLY_TIMEOUT_MS for the reply
+      this->sent_at_ = millis();
+    }
+  }
+}
+
+void DooyaBidir::finish_in_flight_() {
+  this->in_flight_.reset();
+  if (!this->queue_.empty())
+    this->enable_loop();
+}
+
+void DooyaBidir::send_ack_(const Message &to) {
+  auto frame = encode(make_ack(to), this->key_);
+  if (frame.empty() || !this->transmit_frame_(frame))
+    ESP_LOGW(TAG, "Failed to ACK %08" PRIX32, to.src);
+}
+
+// encode() builds the whole frame incl. length byte and CRC. In variable-length mode the CC1101 would add
+// its own length byte (counting the CRC too), so send in fixed-length mode and switch back for RX.
+bool DooyaBidir::transmit_frame_(const std::vector<uint8_t> &frame) {
+  this->parent_->set_packet_length(static_cast<uint8_t>(frame.size()));
+  auto err = this->parent_->transmit_packet(frame);
+  // transmit_packet() already re-entered RX with the fixed-length settings. Restore PKTLEN to the maximum
+  // (in variable-length mode it's the largest accepted packet), switch back to variable length, and
+  // re-enter RX through IDLE so the restored settings apply.
+  this->parent_->set_packet_length(255);
+  this->parent_->set_packet_length(0);
+  this->parent_->begin_rx();
+  return err == cc1101::CC1101Error::NONE;
+}
+
+}  // namespace esphome::dooya_bidir

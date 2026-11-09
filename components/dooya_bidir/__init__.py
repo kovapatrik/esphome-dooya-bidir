@@ -1,0 +1,100 @@
+import esphome.codegen as cg
+from esphome.components import cc1101
+import esphome.config_validation as cv
+from esphome.const import CONF_ADDRESS, CONF_ID, CONF_NAME
+
+CODEOWNERS = ["@kovapatrik"]
+DEPENDENCIES = ["cc1101"]
+
+CONF_DOOYA_BIDIR_ID = "dooya_bidir_id"
+CONF_CC1101_ID = "cc1101_id"
+CONF_MOTORS = "motors"
+CONF_MOTOR_ID = "motor_id"
+
+dooya_bidir_ns = cg.esphome_ns.namespace("dooya_bidir")
+DooyaBidir = dooya_bidir_ns.class_(
+    "DooyaBidir",
+    cg.Component,
+    cc1101.CC1101Listener,
+    cg.Parented.template(cc1101.CC1101Component),
+)
+DooyaMotor = dooya_bidir_ns.class_("DooyaMotor", cg.Parented.template(DooyaBidir))
+DooyaDevice = dooya_bidir_ns.class_("DooyaDevice")
+
+
+def validate_address(value):
+    value = cv.hex_uint32_t(value)
+    if value in (0x00000000, 0xFFFFFFFF):
+        raise cv.Invalid("0x00000000 and 0xFFFFFFFF are reserved")
+    return value
+
+
+MOTOR_SCHEMA = cv.Schema(
+    {
+        cv.Required(CONF_ID): cv.declare_id(DooyaMotor),
+        cv.Required(CONF_NAME): cv.string_strict,
+        cv.Required(CONF_ADDRESS): validate_address,
+    }
+)
+
+
+def validate_unique_addresses(motors):
+    seen = {}
+    for motor in motors:
+        address = motor[CONF_ADDRESS]
+        if address in seen:
+            raise cv.Invalid(
+                f"Motors '{seen[address]}' and '{motor[CONF_ID]}' "
+                f"have the same address 0x{address:08X}"
+            )
+        seen[address] = motor[CONF_ID]
+    return motors
+
+
+CONFIG_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(): cv.declare_id(DooyaBidir),
+        cv.GenerateID(CONF_CC1101_ID): cv.use_id(cc1101.CC1101Component),
+        # This bridge's own ID, stored by the motors when pairing.
+        # Default: derived from the ESP's MAC address (logged at boot).
+        cv.Optional(CONF_ADDRESS): validate_address,
+        cv.Optional(CONF_MOTORS, default=[]): cv.All(
+            cv.ensure_list(MOTOR_SCHEMA), validate_unique_addresses
+        ),
+    }
+).extend(cv.COMPONENT_SCHEMA)
+
+BRIDGE_SCHEMA = cv.Schema(
+    {
+        cv.GenerateID(CONF_DOOYA_BIDIR_ID): cv.use_id(DooyaBidir),
+    }
+)
+
+# Platforms bound to one motor (cover, sensors, ...)
+DEVICE_SCHEMA = cv.Schema(
+    {
+        cv.Required(CONF_MOTOR_ID): cv.use_id(DooyaMotor),
+    }
+)
+
+
+async def register_device(var, config):
+    motor = await cg.get_variable(config[CONF_MOTOR_ID])
+    cg.add(var.set_motor(motor))
+    cg.add(motor.add_device(var))
+    return motor
+
+
+async def to_code(config):
+    var = cg.new_Pvariable(config[CONF_ID])
+    await cg.register_component(var, config)
+    await cg.register_parented(var, config[CONF_CC1101_ID])
+    if CONF_ADDRESS in config:
+        cg.add(var.set_address(config[CONF_ADDRESS]))
+
+    for motor_config in config[CONF_MOTORS]:
+        motor = cg.new_Pvariable(motor_config[CONF_ID])
+        cg.add(motor.set_parent(var))
+        cg.add(motor.set_name(motor_config[CONF_NAME]))
+        cg.add(motor.set_address(motor_config[CONF_ADDRESS]))
+        cg.add(var.register_motor(motor))

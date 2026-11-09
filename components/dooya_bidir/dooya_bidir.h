@@ -1,0 +1,119 @@
+#pragma once
+
+#include <deque>
+#include <vector>
+
+#include "esphome/components/cc1101/cc1101.h"
+#include "esphome/core/component.h"
+#include "esphome/core/helpers.h"
+#include "protocol.h"
+
+namespace esphome::dooya_bidir {
+
+class DooyaBidir;
+class DooyaMotor;
+
+// Anything bound to one motor (cover, sensor, select...) implements this
+// and registers itself with its motor.
+class DooyaDevice {
+ public:
+  void set_motor(DooyaMotor *motor) { this->motor_ = motor; }
+  // Every message from the motor (optional)
+  virtual void on_message(const Message &msg, float rssi) {}
+  // A reply updated the motor's state; `fields` = the MotorField bits that were updated
+  virtual void on_state_changed(const MotorState &state, uint8_t fields) {}
+
+ protected:
+  DooyaMotor *motor_{nullptr};
+};
+
+// One paired motor/blind: address + display name, forwards messages to its entities.
+class DooyaMotor : public Parented<DooyaBidir> {
+ public:
+  void set_name(const char *name) { this->name_ = name; }
+  const char *get_name() const { return this->name_; }
+  void set_address(uint32_t address) { this->address_ = address; }
+  uint32_t get_address() const { return this->address_; }
+  void add_device(DooyaDevice *device) { this->devices_.push_back(device); }
+
+  void on_message(const Message &msg, float rssi);
+  const MotorState &get_state() const { return this->state_; }
+
+  // Commands (queued by the bridge)
+  bool send_action(DooyaAction action);
+  bool send_move(float position_percent);  // 0 = open, 100 = closed (normal direction)
+  bool read(uint8_t reg, uint8_t len);
+  bool read_position();                    // status + position (0x03-0x05)
+
+ protected:
+  const char *name_{""};
+  uint32_t address_{0};
+  MotorState state_;
+  std::vector<DooyaDevice *> devices_;
+};
+
+// What completes a queued request
+enum class Await : uint8_t {
+  NOTHING,     // one-way: done once sent
+  ACK,         // two-way command: done when the motor ACKs
+  READ_REPLY,  // read: done when the matching 04 LEN ADDR reply arrives
+};
+
+struct TxRequest {
+  uint32_t dst{0};
+  std::vector<uint8_t> frame;  // encoded once, resent as-is on retry
+  Await await{Await::NOTHING};
+  uint8_t read_reg{0};      // for READ_REPLY
+  bool is_move{false};      // queued moves to the same motor are replaced by newer ones
+  uint8_t attempts{0};
+  bool acked{false};        // READ_REPLY: ACK seen, now waiting for the reply
+};
+
+class DooyaBidir : public Component, public cc1101::CC1101Listener, public Parented<cc1101::CC1101Component> {
+ public:
+  void setup() override;
+  void loop() override;
+  void dump_config() override;
+  float get_setup_priority() const override { return setup_priority::DATA; }
+
+  // cc1101::CC1101Listener
+  void on_packet(const std::vector<uint8_t> &packet, float freq_offset, float rssi, uint8_t lqi) override;
+
+  void set_address(uint32_t address) { this->address_ = address; }
+  uint32_t get_address() const { return this->address_; }
+  void set_key(const uint8_t key[16]) {
+    key_from_bytes(key, this->key_);
+    this->key_set_ = true;
+  }
+  void register_motor(DooyaMotor *motor) { this->motors_.push_back(motor); }
+  DooyaMotor *get_motor(uint32_t address) const;
+
+  // Queue a message (src is set to this bridge's address). Returns false if it can't be encoded or the queue is full.
+  bool send(Message msg);
+  // Same, from a raw payload
+  bool send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway = true);
+
+  static constexpr uint32_t ACK_TIMEOUT_MS = 150;     // measured: ~25 ms
+  static constexpr uint32_t REPLY_TIMEOUT_MS = 1500;  // measured: ~500 ms
+  static constexpr uint8_t MAX_ATTEMPTS = 3;
+  static constexpr size_t MAX_QUEUE = 16;
+
+ protected:
+  void send_ack_(const Message &to);
+  bool transmit_frame_(const std::vector<uint8_t> &frame);
+  void transmit_in_flight_();
+  void check_in_flight_(const Message &msg);
+  void finish_in_flight_();
+
+  uint32_t address_{0};  // 0 = not configured, derived from MAC in setup()
+  uint32_t key_[4]{};    // XXTEA key words, set from DOOYA_DEFAULT_KEY in setup() unless configured
+  bool key_set_{false};
+  bool address_from_mac_{false};
+  std::vector<DooyaMotor *> motors_;
+
+  std::deque<TxRequest> queue_;
+  optional<TxRequest> in_flight_;
+  uint32_t sent_at_{0};
+};
+
+}  // namespace esphome::dooya_bidir

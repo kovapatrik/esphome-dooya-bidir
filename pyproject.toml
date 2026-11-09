@@ -1,0 +1,18 @@
+[project]
+name = "esphome-dooya-bidir"
+version = "0.0.0"
+requires-python = ">=3.11"
+
+[tool.ty.environment]
+python = ".venv"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["esphome"]
+force-sort-within-sections = true

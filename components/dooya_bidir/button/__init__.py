@@ -26,8 +26,9 @@ CONF_LAST = "last"
 # Motor actions (confirmed on a DM45EV/S)
 ACTIONS = {
     ACTION_PAIR: DooyaAction.ACT_PAIR,  # bridge button: pairs a motor in P2 mode
-    "favourite_1": DooyaAction.ACT_FAVOURITE_1,
-    "favourite_2": DooyaAction.ACT_FAVOURITE_2,
+    **{f"favourite_{n}": getattr(DooyaAction, f"ACT_FAVOURITE_{n}") for n in range(1, 5)},
+    **{f"save_favourite_{n}": getattr(DooyaAction, f"ACT_SAVE_FAVOURITE_{n}") for n in range(1, 5)},
+    **{f"delete_favourite_{n}": getattr(DooyaAction, f"ACT_DELETE_FAVOURITE_{n}") for n in range(1, 5)},
     "step_up": DooyaAction.ACT_STEP_UP,
     "step_down": DooyaAction.ACT_STEP_DOWN,
 }

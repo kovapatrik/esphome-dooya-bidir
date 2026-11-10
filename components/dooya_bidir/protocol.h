@@ -79,12 +79,22 @@ enum DooyaAction : uint8_t {
   ACT_STOP = 0x03,
   ACT_STEP_UP = 0x04,    // 1 %
   ACT_STEP_DOWN = 0x05,  // 1 %
-  ACT_FAVOURITE_1 = 0x06,
+  ACT_FAVOURITE_1 = 0x06,  // go to favourite n
   ACT_FAVOURITE_2 = 0x0B,
+  ACT_FAVOURITE_3 = 0x0C,
+  ACT_FAVOURITE_4 = 0x0D,
   ACT_PAIR = 0x13,
   ACT_DIRECTION_NORMAL = 0x15,
   ACT_DIRECTION_REVERSED = 0x16,
   ACT_DIRECTION_TOGGLE = 0x17,
+  ACT_SAVE_FAVOURITE_2 = 0x18,  // save favourite n at the current position
+  ACT_DELETE_FAVOURITE_2 = 0x19,
+  ACT_SAVE_FAVOURITE_3 = 0x1A,
+  ACT_DELETE_FAVOURITE_3 = 0x1B,
+  ACT_SAVE_FAVOURITE_4 = 0x1C,
+  ACT_DELETE_FAVOURITE_4 = 0x1D,
+  ACT_DELETE_FAVOURITE_1 = 0x26,
+  ACT_SAVE_FAVOURITE_1 = 0x27,
 };
 
 enum class PacketType : uint16_t {

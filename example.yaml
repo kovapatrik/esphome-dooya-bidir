@@ -84,6 +84,17 @@ button:
     motor_id: living_room
     action: favourite_2
     name: Living Room Favourite 2
+  # Also: favourite_3/4, save_favourite_1..4, delete_favourite_1..4
+  - platform: dooya_bidir
+    motor_id: living_room
+    action: save_favourite_1
+    name: Living Room Save Favourite 1
+    entity_category: config
+  - platform: dooya_bidir
+    motor_id: living_room
+    action: delete_favourite_1
+    name: Living Room Delete Favourite 1
+    entity_category: config
   - platform: dooya_bidir
     motor_id: living_room
     action: step_up

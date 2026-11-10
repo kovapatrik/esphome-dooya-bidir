@@ -22,6 +22,10 @@ class DooyaDevice {
   virtual void on_message(const Message &msg, float rssi) {}
   // A reply updated the motor's state; `fields` = the MotorField bits that were updated
   virtual void on_state_changed(const MotorState &state, uint8_t fields) {}
+  // The motor is being (re)read, at boot: queue reads for the registers this device needs (position is always read)
+  virtual void on_refresh() {}
+  // The motor started or stopped answering
+  virtual void on_availability_changed(bool online) {}
 
  protected:
   DooyaMotor *motor_{nullptr};
@@ -41,15 +45,36 @@ class DooyaMotor : public Parented<DooyaBidir> {
 
   // Commands (queued by the bridge)
   bool send_action(DooyaAction action);
-  bool send_move(float position_percent);  // 0 = open, 100 = closed (normal direction)
+  bool send_move(float position_percent);  // 0 = open, 100 = closed
+  bool set_direction(DooyaDirection direction);
   bool read(uint8_t reg, uint8_t len);
   bool read_position();                    // status + position (0x03-0x05)
 
+  // Read position + whatever the devices need (at boot)
+  void refresh();
+  // Periodic poll from the bridge: reads the position unless the motor was heard from recently
+  void poll(uint32_t interval);
+  // The bridge gave up on a request to this motor (no answer after all attempts)
+  void on_no_answer();
+  // Empty until the motor answered or failed to answer
+  optional<bool> is_online() const { return this->online_; }
+
+  static constexpr uint8_t OFFLINE_AFTER = 2;  // failed requests in a row (each already retried)
+
  protected:
+  void set_online_(bool online);
+
   const char *name_{""};
   uint32_t address_{0};
   MotorState state_;
   std::vector<DooyaDevice *> devices_;
+
+  optional<bool> online_;
+  uint8_t missed_{0};          // failed requests in a row
+  uint32_t last_seen_{0};      // last message from the motor
+  bool seen_{false};
+  uint32_t last_polled_{0};    // last refresh/poll request
+  bool polled_{false};
 };
 
 // What completes a queued request
@@ -70,10 +95,11 @@ struct TxRequest {
   bool acked{false};        // READ_REPLY: ACK seen, now waiting for the reply
 };
 
-class DooyaBidir : public Component, public cc1101::CC1101Listener, public Parented<cc1101::CC1101Component> {
+class DooyaBidir : public PollingComponent, public cc1101::CC1101Listener, public Parented<cc1101::CC1101Component> {
  public:
   void setup() override;
   void loop() override;
+  void update() override;  // polls every motor
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
 

@@ -24,13 +24,19 @@ void DooyaBidir::setup() {
   this->parent_->register_listener(this);
   this->disable_loop();  // only runs while there's something to send or wait for
 
-  // Ask every motor for its position once, so entities start with real values
+  // Read every motor once, so entities start with real values
   for (auto *motor : this->motors_)
-    motor->read_position();
+    motor->refresh();
+}
+
+void DooyaBidir::update() {
+  for (auto *motor : this->motors_)
+    motor->poll(this->get_update_interval());
 }
 
 void DooyaBidir::dump_config() {
   ESP_LOGCONFIG(TAG, "Dooya BiDir:");
+  LOG_UPDATE_INTERVAL(this);
   ESP_LOGCONFIG(TAG, "  Address: %08" PRIX32 "%s", this->address_,
                 this->address_from_mac_ ? " (from MAC; set `address: 0x...` to keep it when changing boards)" : "");
   char codes[format_hex_pretty_size(16)];
@@ -100,6 +106,11 @@ DooyaMotor *DooyaBidir::get_motor(uint32_t address) const {
 }
 
 void DooyaMotor::on_message(const Message &msg, float rssi) {
+  this->last_seen_ = millis();
+  this->seen_ = true;
+  this->missed_ = 0;
+  this->set_online_(true);
+
   for (auto *device : this->devices_)
     device->on_message(msg, rssi);
 
@@ -120,6 +131,54 @@ bool DooyaMotor::send_action(DooyaAction action) {
 bool DooyaMotor::send_move(float position_percent) {
   int pos = static_cast<int>(position_percent + 0.5f);
   return this->parent_->send(make_move(this->parent_->get_address(), this->address_, pos, -1));
+}
+
+// The motor jiggles and flips its position scale; read both back
+bool DooyaMotor::set_direction(DooyaDirection direction) {
+  if (!this->send_action(direction == DIR_REVERSED ? ACT_DIRECTION_REVERSED : ACT_DIRECTION_NORMAL))
+    return false;
+  this->read(REG_DIRECTION, 1);
+  this->read_position();
+  return true;
+}
+
+void DooyaMotor::refresh() {
+  this->last_polled_ = millis();
+  this->polled_ = true;
+  this->read_position();
+  for (auto *device : this->devices_)
+    device->on_refresh();
+}
+
+void DooyaMotor::poll(uint32_t interval) {
+  // Skip if the motor was heard from, or already asked, within the last half interval
+  const uint32_t now = millis();
+  const uint32_t recent = interval / 2;
+  if ((this->seen_ && now - this->last_seen_ < recent) || (this->polled_ && now - this->last_polled_ < recent))
+    return;
+  this->last_polled_ = now;
+  this->polled_ = true;
+  this->read_position();
+}
+
+void DooyaMotor::on_no_answer() {
+  if (this->missed_ < 255)
+    this->missed_++;
+  if (this->missed_ >= OFFLINE_AFTER)
+    this->set_online_(false);
+}
+
+void DooyaMotor::set_online_(bool online) {
+  if (this->online_.has_value() && *this->online_ == online)
+    return;
+  this->online_ = online;
+  if (online) {
+    ESP_LOGI(TAG, "Motor '%s' (%08" PRIX32 ") is online", this->name_, this->address_);
+  } else {
+    ESP_LOGW(TAG, "Motor '%s' (%08" PRIX32 ") is not answering", this->name_, this->address_);
+  }
+  for (auto *device : this->devices_)
+    device->on_availability_changed(online);
 }
 
 bool DooyaMotor::read(uint8_t reg, uint8_t len) {
@@ -208,6 +267,8 @@ void DooyaBidir::loop() {
     } else {
       ESP_LOGW(TAG, "No %s from %08" PRIX32 " after %u attempts, giving up", req.acked ? "reply" : "ACK", req.dst,
                MAX_ATTEMPTS);
+      if (auto *motor = this->get_motor(req.dst))
+        motor->on_no_answer();
       this->finish_in_flight_();
     }
   }

@@ -6,8 +6,9 @@ namespace esphome::dooya_bidir {
 
 static const char *const TAG = "dooya_bidir.cover";
 
-// ESPHome: 1.0 = open, 0.0 = closed. Motor (normal direction): 0 % = open, 100 % = closed.
-// TODO: with a reversed motor (REG_DIRECTION = DIR_REVERSED) the motor's scale flips.
+// ESPHome: 1.0 = open, 0.0 = closed. Motor: 0 % = open, 100 % = closed.
+// Reversing the direction (REG_DIRECTION) flips the motor's scale together with open/close, so the motor stays
+// self-consistent and no flip is needed here.
 static float motor_to_cover(float motor_percent) { return clamp(1.0f - motor_percent / 100.0f, 0.0f, 1.0f); }
 static float cover_to_motor(float cover_position) { return (1.0f - cover_position) * 100.0f; }
 

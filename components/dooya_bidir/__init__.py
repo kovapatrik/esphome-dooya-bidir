@@ -20,7 +20,7 @@ DEFAULT_PAIR_CODES = [0x03, 0x05, 0x09]
 dooya_bidir_ns = cg.esphome_ns.namespace("dooya_bidir")
 DooyaBidir = dooya_bidir_ns.class_(
     "DooyaBidir",
-    cg.Component,
+    cg.PollingComponent,
     cc1101.CC1101Listener,
     cg.Parented.template(cc1101.CC1101Component),
 )
@@ -74,7 +74,7 @@ CONFIG_SCHEMA = cv.Schema(
         # Variables: address (uint32_t), pair_code (uint8_t), already_configured (bool)
         cv.Optional(CONF_ON_PAIR): automation.validate_automation({}),
     }
-).extend(cv.COMPONENT_SCHEMA)
+).extend(cv.polling_component_schema("5min"))
 
 _CALLBACK_AUTOMATIONS = (
     automation.CallbackAutomation(

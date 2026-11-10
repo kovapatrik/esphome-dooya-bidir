@@ -49,6 +49,8 @@ class DooyaMotor : public Parented<DooyaBidir> {
   bool set_direction(DooyaDirection direction);
   bool read(uint8_t reg, uint8_t len);
   bool read_position();                    // status + position (0x03-0x05)
+  bool read_settings();                    // rewind + sensitivity (0x52-0x53)
+  bool read_model();                       // model name (0x11-0x18)
 
   // Read position + whatever the devices need (at boot)
   void refresh();

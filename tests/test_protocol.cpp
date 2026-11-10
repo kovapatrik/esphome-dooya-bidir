@@ -220,6 +220,15 @@ static void test_incoming() {
   CHECK(apply_read_reply(r, st) == (FIELD_REWIND | FIELD_SENSITIVITY));
   CHECK(st.rewind == true && st.sensitivity == SENS_HIGH);
 
+  // 0x11-0x18: model "DM45EV/S"
+  CHECK(parse_read_reply(reply_from_hex("040811444d343545562f53"), r));
+  CHECK(apply_read_reply(r, st) == FIELD_MODEL);
+  CHECK(st.model == "DM45EV/S");
+  // shorter model, NUL padded
+  CHECK(parse_read_reply(reply_from_hex("040811444d343500000000"), r));
+  CHECK(apply_read_reply(r, st) == FIELD_MODEL);
+  CHECK(st.model == "DM45");
+
   // reply not covering any known register: parsed, nothing updated
   CHECK(parse_read_reply(reply_from_hex("0408380000000000960000"), r));
   CHECK(apply_read_reply(r, st) == 0);

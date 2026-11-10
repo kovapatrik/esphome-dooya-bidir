@@ -186,6 +186,8 @@ bool DooyaMotor::read(uint8_t reg, uint8_t len) {
 }
 
 bool DooyaMotor::read_position() { return this->read(REG_STATUS, 3); }
+bool DooyaMotor::read_settings() { return this->read(REG_REWIND, 2); }
+bool DooyaMotor::read_model() { return this->read(REG_MODEL, MODEL_LEN); }
 
 bool DooyaBidir::send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway) {
   Message msg;
@@ -227,6 +229,14 @@ bool DooyaBidir::send(Message msg) {
     req.read_reg = payload[2];
   } else {
     req.await = Await::ACK;
+  }
+
+  // An identical read already queued (e.g. two entities reading the same registers) is enough
+  if (req.await == Await::READ_REPLY) {
+    for (const auto &queued : this->queue_) {
+      if (queued.frame == req.frame)
+        return true;
+    }
   }
 
   // A newer move replaces a queued (not yet sent) move to the same motor

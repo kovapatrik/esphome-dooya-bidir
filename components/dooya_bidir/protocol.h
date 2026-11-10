@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace esphome::dooya_bidir {
@@ -18,7 +19,7 @@ static constexpr size_t MAX_PAYLOAD = MAX_BODY - HEADER_SIZE;             // 47
 enum DooyaReg : uint8_t {
   REG_STATUS = 0x03,          // 1: 00 idle, 10 moving, 70 stopped by obstacle at bottom
   REG_POSITION = 0x04,        // 2: 8.8 fixed-point percent (0 = open in normal direction)
-  REG_MODEL = 0x11,           // 8: ASCII, e.g. "DM45EV/S"
+  REG_MODEL = 0x11,           // 8: ASCII, e.g. "DM45EV/S" (MODEL_LEN)
   REG_ENCODER = 0x21,         // 4: current, centred on 0x50000000
   REG_LIMIT_TOP = 0x25,       // 4: encoder value
   REG_LIMIT_BOTTOM = 0x29,    // 4: encoder value
@@ -30,6 +31,8 @@ enum DooyaReg : uint8_t {
   REG_REWIND = 0x52,          // 1: 00 off, 01 on (rewind at obstacle)
   REG_SENSITIVITY = 0x53,     // 1: DooyaSensitivity
 };
+
+static constexpr uint8_t MODEL_LEN = 8;
 
 enum DooyaStatus : uint8_t {
   STATUS_IDLE = 0x00,
@@ -156,6 +159,7 @@ struct MotorState {
   std::optional<DooyaDirection> direction;
   std::optional<bool> rewind;
   std::optional<DooyaSensitivity> sensitivity;
+  std::optional<std::string> model;  // e.g. "DM45EV/S"
 };
 
 // Bits for the fields of MotorState
@@ -165,6 +169,7 @@ enum MotorField : uint8_t {
   FIELD_DIRECTION = 1 << 2,
   FIELD_REWIND = 1 << 3,
   FIELD_SENSITIVITY = 1 << 4,
+  FIELD_MODEL = 1 << 5,
 };
 
 // Updates every field whose register(s) the reply covers. Returns the MotorField bits it updated (0 = none).

@@ -9,4 +9,3 @@ compile_commands.json
 __pycache__
 .ruff_cache
 .cache
-test.yaml

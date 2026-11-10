@@ -45,10 +45,11 @@ enum DooyaDirection : uint8_t {
   DIR_REVERSED = 0x02
 };
 
+// Obstacle detection mode (Aluprof EV/Y manual): the remote's P2, Stop, Down cycles through them
 enum DooyaSensitivity : uint8_t {
-  SENS_HIGH = 0x00,    // 1 beep
-  SENS_MEDIUM = 0x01,  // 2 beeps
-  SENS_LOW = 0x02,     // 3 beeps
+  SENS_MEDIUM = 0x00,  // mode I, factory default: 1 signal
+  SENS_HIGH = 0x01,    // mode II: 2 signals
+  SENS_LOW = 0x02,     // mode III: 3 signals
 };
 
 // Payload opcode: the first payload byte

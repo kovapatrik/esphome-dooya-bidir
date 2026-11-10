@@ -25,11 +25,11 @@ void DooyaSensitivityTextSensor::on_state_changed(const MotorState &state, uint8
   if (!(fields & FIELD_SENSITIVITY) || !state.sensitivity.has_value())
     return;
   switch (*state.sensitivity) {
-    case SENS_HIGH:
-      this->publish_state("High");
-      break;
     case SENS_MEDIUM:
       this->publish_state("Medium");
+      break;
+    case SENS_HIGH:
+      this->publish_state("High");
       break;
     case SENS_LOW:
       this->publish_state("Low");

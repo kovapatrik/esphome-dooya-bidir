@@ -215,10 +215,10 @@ static void test_incoming() {
   CHECK(apply_read_reply(r, st) == FIELD_DIRECTION);
   CHECK(st.direction == DIR_NORMAL);
 
-  // 0x50-0x53: rewind on (0x52), sensitivity level 1 (0x53)
+  // 0x50-0x53: rewind on (0x52), sensitivity mode I (0x53 = 00)
   CHECK(parse_read_reply(reply_from_hex("04045000000100"), r));
   CHECK(apply_read_reply(r, st) == (FIELD_REWIND | FIELD_SENSITIVITY));
-  CHECK(st.rewind == true && st.sensitivity == SENS_HIGH);
+  CHECK(st.rewind == true && st.sensitivity == SENS_MEDIUM);
 
   // 0x11-0x18: model "DM45EV/S"
   CHECK(parse_read_reply(reply_from_hex("040811444d343545562f53"), r));

@@ -9,6 +9,19 @@ namespace esphome::dooya_bidir {
 
 static const char *const TAG = "dooya_bidir";
 
+static const char *packet_type_name(PacketType type) {
+  switch (type) {
+    case PacketType::ONEWAY:
+      return "1way";
+    case PacketType::TWOWAY:
+      return "2way";
+    case PacketType::ACK:
+      return "ack";
+    default:
+      return "?";
+  }
+}
+
 void DooyaBidir::setup() {
   if (this->address_ == 0) {
     // No address configured: use the last 4 bytes of the MAC, so it stays the same across reflashes.
@@ -66,8 +79,13 @@ void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset
   }
 
   auto *motor = this->get_motor(msg.src);
-  ESP_LOGD(TAG, "RX %08" PRIX32 " (%s) -> %08" PRIX32 ": %s", msg.src, motor != nullptr ? motor->get_name() : "unknown",
-           msg.dst, format_hex_pretty_to(hex, msg.payload.data(), msg.payload.size(), ' '));
+  // ACKs have no counter
+  char counter[5] = "----";
+  if (msg.type != PacketType::ACK)
+    snprintf(counter, sizeof(counter), "%04X", msg.counter);
+  ESP_LOGD(TAG, "RX %08" PRIX32 " (%s) -> %08" PRIX32 " [%s ctr %s grp %04X]: %s", msg.src,
+           motor != nullptr ? motor->get_name() : "unknown", msg.dst, packet_type_name(msg.type), counter, msg.groups,
+           format_hex_pretty_to(hex, msg.payload.data(), msg.payload.size(), ' '));
 
   if (msg.dst != this->address_)
     return;
@@ -219,6 +237,9 @@ bool DooyaBidir::send(Message msg) {
     ESP_LOGW(TAG, "encode() failed");
     return false;
   }
+  char hex[format_hex_pretty_size(MAX_PAYLOAD)];
+  ESP_LOGD(TAG, "TX queued -> %08" PRIX32 " [%s ctr %04X grp %04X]: %s", dst, packet_type_name(msg.type), msg.counter,
+           msg.groups, format_hex_pretty_to(hex, payload.data(), payload.size(), ' '));
   req.is_move = payload.size() >= 2 && payload[0] == OP_COMMAND && payload[1] == CMD_MOVE;
   if (!twoway) {
     req.await = Await::NOTHING;

@@ -135,6 +135,14 @@ void DooyaMotor::on_message(const Message &msg, float rssi) {
   ReadReply reply;
   if (!parse_read_reply(msg, reply))
     return;
+  if (this->dump_ && this->dump_->active && reply.reg == this->dump_->pending) {
+    auto &d = *this->dump_;
+    for (uint16_t i = 0; i < reply.len && reply.reg + i <= 0xFF; i++) {
+      d.data[reply.reg + i] = reply.data[i];
+      d.valid[reply.reg + i] = true;
+    }
+    this->dump_next_();
+  }
   const uint8_t fields = apply_read_reply(reply, this->state_);
   if (fields != 0) {
     for (auto *device : this->devices_)
@@ -179,11 +187,104 @@ void DooyaMotor::poll(uint32_t interval) {
   this->read_position();
 }
 
-void DooyaMotor::on_no_answer() {
+void DooyaMotor::on_no_answer(const TxRequest &req) {
+  // A dump read that got no answer: leave those registers empty and continue
+  if (this->dump_ && this->dump_->active && req.await == Await::READ_REPLY && req.read_reg == this->dump_->pending)
+    this->dump_next_();
+
   if (this->missed_ < 255)
     this->missed_++;
   if (this->missed_ >= OFFLINE_AFTER)
     this->set_online_(false);
+}
+
+static constexpr uint8_t DUMP_READ_LEN = 8;  // the largest read the motor answers reliably
+
+bool DooyaMotor::dump_registers(uint8_t first, uint8_t last) {
+  if (first > last)
+    return false;
+  if (!this->dump_)
+    this->dump_ = std::make_unique<RegisterDump>();
+  auto &d = *this->dump_;
+  if (d.active) {
+    ESP_LOGW(TAG, "Register dump of '%s' already running", this->name_);
+    return false;
+  }
+  d.active = true;
+  d.first = first;
+  d.last = last;
+  d.next = first;
+  d.valid.reset();
+  ESP_LOGI(TAG, "Dumping registers %02X-%02X of '%s' (%u reads, ~0.5 s each)", first, last, this->name_,
+           (unsigned) ((last - first) / DUMP_READ_LEN + 1));
+  this->dump_next_();
+  return true;
+}
+
+// Queue the next read, or finish. One read at a time, so the queue never fills up.
+void DooyaMotor::dump_next_() {
+  auto &d = *this->dump_;
+  while (d.next <= d.last && d.valid[d.next])
+    d.next++;  // already received (e.g. a longer reply than requested)
+  if (d.next > d.last) {
+    this->dump_finish_();
+    return;
+  }
+  d.pending = static_cast<uint8_t>(d.next);
+  const uint8_t len = static_cast<uint8_t>(std::min<uint16_t>(DUMP_READ_LEN, d.last - d.next + 1));
+  d.next += len;
+  if (!this->read(d.pending, len)) {
+    ESP_LOGW(TAG, "Register dump of '%s' aborted: couldn't queue a read", this->name_);
+    d.active = false;
+  }
+}
+
+void DooyaMotor::dump_finish_() {
+  auto &d = *this->dump_;
+  d.active = false;
+
+  ESP_LOGI(TAG, "Registers of '%s' (%08" PRIX32 "), %02X-%02X:", this->name_, this->address_, d.first, d.last);
+  ESP_LOGI(TAG, "      00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F");
+  for (uint16_t row = d.first & 0xF0; row <= d.last; row += 16) {
+    char line[16 * 3 + 2]{};
+    char *p = line;
+    for (uint16_t i = row; i < row + 16; i++) {
+      if (i == row + 8)
+        *p++ = ' ';
+      if (i < d.first || i > d.last) {
+        p += snprintf(p, 4, "   ");
+      } else if (d.valid[i]) {
+        p += snprintf(p, 4, "%02X ", d.data[i]);
+      } else {
+        p += snprintf(p, 4, "-- ");
+      }
+    }
+    ESP_LOGI(TAG, "  %02X: %s", row, line);
+  }
+
+  // Changes since the previous dump (registers read both times)
+  unsigned compared = 0, changed = 0;
+  for (uint16_t i = d.first; i <= d.last; i++) {
+    if (!d.valid[i] || !d.prev_valid[i])
+      continue;
+    compared++;
+    if (d.data[i] != d.prev[i]) {
+      ESP_LOGI(TAG, "  changed %02X: %02X -> %02X", i, d.prev[i], d.data[i]);
+      changed++;
+    }
+  }
+  if (compared == 0) {
+    ESP_LOGI(TAG, "No earlier values for these registers, nothing to compare");
+  } else {
+    ESP_LOGI(TAG, "%u of %u register(s) changed since the previous dump", changed, compared);
+  }
+  // Remember this dump, merged into the previous one (so partial dumps compare against the last value seen)
+  for (uint16_t i = d.first; i <= d.last; i++) {
+    if (d.valid[i]) {
+      d.prev[i] = d.data[i];
+      d.prev_valid[i] = true;
+    }
+  }
 }
 
 void DooyaMotor::set_online_(bool online) {
@@ -207,13 +308,13 @@ bool DooyaMotor::read_position() { return this->read(REG_STATUS, 3); }
 bool DooyaMotor::read_settings() { return this->read(REG_REWIND, 2); }
 bool DooyaMotor::read_model() { return this->read(REG_MODEL, MODEL_LEN); }
 
-bool DooyaBidir::send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway) {
+bool DooyaBidir::send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway, bool retry) {
   Message msg;
   msg.type = twoway ? PacketType::TWOWAY : PacketType::ONEWAY;
   msg.dst = dst;
   msg.groups = 1;  // TODO: confirm
   msg.payload = payload;
-  return this->send(std::move(msg));
+  return this->send(std::move(msg), retry);
 }
 
 // The pair request is addressed to ourselves; the motor in P2 mode replies with ACK 00 03 from its own address.
@@ -222,7 +323,7 @@ bool DooyaBidir::pair() {
   return this->send(make_action(this->address_, this->address_, ACT_PAIR));
 }
 
-bool DooyaBidir::send(Message msg) {
+bool DooyaBidir::send(Message msg, bool retry) {
   if (msg.payload.empty())
     return false;  // e.g. make_move() with nothing to do
   msg.src = this->address_;
@@ -232,6 +333,7 @@ bool DooyaBidir::send(Message msg) {
 
   TxRequest req;
   req.dst = dst;
+  req.max_attempts = retry ? MAX_ATTEMPTS : 1;
   req.frame = encode(msg, this->key_);
   if (req.frame.empty()) {
     ESP_LOGW(TAG, "encode() failed");
@@ -289,17 +391,17 @@ void DooyaBidir::loop() {
     if (pairing) {
       ESP_LOGW(TAG, "No pairing reply. Is the motor in pairing mode (P2)?");
       this->finish_in_flight_();
-    } else if (req.attempts < MAX_ATTEMPTS) {
+    } else if (req.attempts < req.max_attempts) {
       ESP_LOGD(TAG, "No %s from %08" PRIX32 ", retrying (%u/%u)", req.acked ? "reply" : "ACK", req.dst,
-               req.attempts + 1, MAX_ATTEMPTS);
+               req.attempts + 1, req.max_attempts);
       req.acked = false;
       this->transmit_in_flight_();
       return;
     } else {
-      ESP_LOGW(TAG, "No %s from %08" PRIX32 " after %u attempts, giving up", req.acked ? "reply" : "ACK", req.dst,
-               MAX_ATTEMPTS);
+      ESP_LOGW(TAG, "No %s from %08" PRIX32 " after %u attempt(s), giving up", req.acked ? "reply" : "ACK", req.dst,
+               req.max_attempts);
       if (auto *motor = this->get_motor(req.dst))
-        motor->on_no_answer();
+        motor->on_no_answer(req);
       this->finish_in_flight_();
     }
   }

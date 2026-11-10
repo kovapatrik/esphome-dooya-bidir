@@ -1,6 +1,8 @@
 #pragma once
 
+#include <bitset>
 #include <deque>
+#include <memory>
 #include <vector>
 
 #include "esphome/components/cc1101/cc1101.h"
@@ -31,6 +33,25 @@ class DooyaDevice {
   DooyaMotor *motor_{nullptr};
 };
 
+// What completes a queued request
+enum class Await : uint8_t {
+  NOTHING,     // one-way: done once sent
+  ACK,         // two-way command: done when the motor ACKs
+  READ_REPLY,  // read: done when the matching 04 LEN ADDR reply arrives
+  PAIR,        // pair request: done when any motor sends a pairing reply (ACK 00 03)
+};
+
+struct TxRequest {
+  uint32_t dst{0};
+  std::vector<uint8_t> frame;  // encoded once, resent as-is on retry
+  Await await{Await::NOTHING};
+  uint8_t read_reg{0};      // for READ_REPLY
+  bool is_move{false};      // queued moves to the same motor are replaced by newer ones
+  uint8_t attempts{0};
+  uint8_t max_attempts{1};
+  bool acked{false};        // READ_REPLY: ACK seen, now waiting for the reply
+};
+
 // One paired motor/blind: address + display name, forwards messages to its entities.
 class DooyaMotor : public Parented<DooyaBidir> {
  public:
@@ -57,7 +78,11 @@ class DooyaMotor : public Parented<DooyaBidir> {
   // Periodic poll from the bridge: reads the position unless the motor was heard from recently
   void poll(uint32_t interval);
   // The bridge gave up on a request to this motor (no answer after all attempts)
-  void on_no_answer();
+  void on_no_answer(const TxRequest &req);
+
+  // Read registers [first, last] (8 at a time, one after another) and log them as a hex table,
+  // together with the registers that changed since the previous dump.
+  bool dump_registers(uint8_t first = 0x00, uint8_t last = 0xFF);
   // Empty until the motor answered or failed to answer
   optional<bool> is_online() const { return this->online_; }
 
@@ -65,6 +90,20 @@ class DooyaMotor : public Parented<DooyaBidir> {
 
  protected:
   void set_online_(bool online);
+  void dump_next_();
+  void dump_finish_();
+
+  // Register dump state, allocated on the first dump
+  struct RegisterDump {
+    uint8_t data[256]{};
+    std::bitset<256> valid;
+    uint8_t prev[256]{};
+    std::bitset<256> prev_valid;
+    bool active{false};
+    uint16_t first{0}, last{0}, next{0};  // next register to read
+    uint8_t pending{0};                   // register of the read in flight
+  };
+  std::unique_ptr<RegisterDump> dump_;
 
   const char *name_{""};
   uint32_t address_{0};
@@ -77,24 +116,6 @@ class DooyaMotor : public Parented<DooyaBidir> {
   bool seen_{false};
   uint32_t last_polled_{0};    // last refresh/poll request
   bool polled_{false};
-};
-
-// What completes a queued request
-enum class Await : uint8_t {
-  NOTHING,     // one-way: done once sent
-  ACK,         // two-way command: done when the motor ACKs
-  READ_REPLY,  // read: done when the matching 04 LEN ADDR reply arrives
-  PAIR,        // pair request: done when any motor sends a pairing reply (ACK 00 03)
-};
-
-struct TxRequest {
-  uint32_t dst{0};
-  std::vector<uint8_t> frame;  // encoded once, resent as-is on retry
-  Await await{Await::NOTHING};
-  uint8_t read_reg{0};      // for READ_REPLY
-  bool is_move{false};      // queued moves to the same motor are replaced by newer ones
-  uint8_t attempts{0};
-  bool acked{false};        // READ_REPLY: ACK seen, now waiting for the reply
 };
 
 class DooyaBidir : public PollingComponent, public cc1101::CC1101Listener, public Parented<cc1101::CC1101Component> {
@@ -118,9 +139,10 @@ class DooyaBidir : public PollingComponent, public cc1101::CC1101Listener, publi
   DooyaMotor *get_motor(uint32_t address) const;
 
   // Queue a message (src is set to this bridge's address). Returns false if it can't be encoded or the queue is full.
-  bool send(Message msg);
+  // retry = false: send once even if no ACK/reply arrives (for commands that mustn't be repeated)
+  bool send(Message msg, bool retry = true);
   // Same, from a raw payload
-  bool send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway = true);
+  bool send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway = true, bool retry = true);
   // Pair with a motor that is in pairing mode (P2). The reply is logged with the motor's address.
   bool pair();
   // Pairing reply codes (payload 00 <code>) to accept; they differ per motor model

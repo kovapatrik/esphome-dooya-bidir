@@ -1,18 +1,61 @@
 import esphome.codegen as cg
 from esphome.components import button
+import esphome.config_validation as cv
+from esphome.const import CONF_ACTION
 
-from .. import BRIDGE_SCHEMA, CONF_DOOYA_BIDIR_ID, DooyaBidir, dooya_bidir_ns
+from .. import (
+    BRIDGE_SCHEMA,
+    CONF_DOOYA_BIDIR_ID,
+    CONF_MOTOR_ID,
+    DooyaBidir,
+    DooyaMotor,
+    dooya_bidir_ns,
+)
 
 DEPENDENCIES = ["dooya_bidir"]
 
-# Pairing isn't bound to a known motor address, so this belongs to the bridge.
-DooyaBidirPairButton = dooya_bidir_ns.class_(
-    "DooyaBidirPairButton", button.Button, cg.Parented.template(DooyaBidir)
+DooyaBidirButton = dooya_bidir_ns.class_(
+    "DooyaBidirButton", button.Button, cg.Parented.template(DooyaBidir)
 )
+DooyaAction = dooya_bidir_ns.enum("DooyaAction")
 
-CONFIG_SCHEMA = button.button_schema(DooyaBidirPairButton).extend(BRIDGE_SCHEMA)
+ACTION_PAIR = "pair"
+# Motor actions (confirmed on a DM45EV/S)
+ACTIONS = {
+    ACTION_PAIR: DooyaAction.ACT_PAIR,  # bridge button: pairs a motor in P2 mode
+    "favourite_1": DooyaAction.ACT_FAVOURITE_1,
+    "favourite_2": DooyaAction.ACT_FAVOURITE_2,
+    "step_up": DooyaAction.ACT_STEP_UP,
+    "step_down": DooyaAction.ACT_STEP_DOWN,
+}
+
+
+def validate_motor_id(config):
+    if config[CONF_ACTION] == ACTION_PAIR:
+        if CONF_MOTOR_ID in config:
+            raise cv.Invalid("The pair button belongs to the bridge, remove motor_id")
+    elif CONF_MOTOR_ID not in config:
+        raise cv.Invalid(f"action: {config[CONF_ACTION]} needs a motor_id")
+    return config
+
+
+CONFIG_SCHEMA = cv.All(
+    button.button_schema(DooyaBidirButton)
+    .extend(BRIDGE_SCHEMA)
+    .extend(
+        {
+            cv.Optional(CONF_ACTION, default=ACTION_PAIR): cv.enum(ACTIONS, lower=True),
+            cv.Optional(CONF_MOTOR_ID): cv.use_id(DooyaMotor),
+        }
+    ),
+    validate_motor_id,
+)
 
 
 async def to_code(config):
     var = await button.new_button(config)
     await cg.register_parented(var, config[CONF_DOOYA_BIDIR_ID])
+    cg.add(var.set_action(config[CONF_ACTION]))
+    if CONF_MOTOR_ID in config:
+        motor = await cg.get_variable(config[CONF_MOTOR_ID])
+        cg.add(var.set_motor(motor))

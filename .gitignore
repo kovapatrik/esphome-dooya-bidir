@@ -9,3 +9,4 @@ compile_commands.json
 __pycache__
 .ruff_cache
 .cache
+explore_results.txt

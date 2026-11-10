@@ -103,6 +103,18 @@ button:
     motor_id: living_room
     action: step_down
     name: Living Room Step Down
+  - platform: dooya_bidir
+    motor_id: living_room
+    action: dump_registers
+    name: Living Room Dump Registers
+    entity_category: diagnostic
+  - platform: dooya_bidir
+    motor_id: living_room
+    action: dump_registers
+    first: 0x40
+    last: 0x5F
+    name: Living Room Dump Settings
+    entity_category: diagnostic
 
 select:
   - platform: dooya_bidir

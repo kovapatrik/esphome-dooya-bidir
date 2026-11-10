@@ -1,0 +1,35 @@
+# Protocol exploration: example.yaml + API actions for tools/explore.py.
+# Flash this instead of example.yaml while exploring.
+packages:
+  base: !include example.yaml
+
+api:
+  actions:
+    # Queue a raw payload to a motor. address: hex string, e.g. "0CCB3466"
+    - action: send_payload
+      variables:
+        address: string
+        payload: int[]
+        twoway: bool
+        retry: bool
+      then:
+        - lambda: |-
+            const uint32_t dst = strtoul(address.str().c_str(), nullptr, 16);
+            std::vector<uint8_t> bytes;
+            for (auto b : payload)
+              bytes.push_back(static_cast<uint8_t>(b));
+            id(dooya).send(dst, bytes, twoway, retry);
+    # Register dump of a motor (logged, with the changes since the previous dump)
+    - action: dump_registers
+      variables:
+        address: string
+        first: int
+        last: int
+      then:
+        - lambda: |-
+            auto *motor = id(dooya).get_motor(strtoul(address.str().c_str(), nullptr, 16));
+            if (motor == nullptr) {
+              ESP_LOGW("explore", "Unknown motor %s", address.str().c_str());
+              return;
+            }
+            motor->dump_registers(first, last);

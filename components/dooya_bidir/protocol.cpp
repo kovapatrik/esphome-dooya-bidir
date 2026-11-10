@@ -266,9 +266,11 @@ Message make_ack(const Message &original) {
   return msg;
 }
 
-bool is_pair_reply(const Message &msg, uint8_t pair_code) {
-  return msg.type == PacketType::ACK && msg.payload.size() == 2 && msg.payload[0] == OP_STATUS &&
-         msg.payload[1] == pair_code;
+bool parse_pair_reply(const Message &msg, uint8_t &code) {
+  if (msg.type != PacketType::ACK || msg.payload.size() != 2 || msg.payload[0] != OP_STATUS)
+    return false;
+  code = msg.payload[1];
+  return true;
 }
 
 bool parse_read_reply(const Message &msg, ReadReply &out) {

@@ -186,15 +186,17 @@ static void test_incoming() {
   // pair reply: ACK type with payload 00 <code>
   Message pair = reply_from_hex("0003");
   pair.type = PacketType::ACK;
-  CHECK(is_pair_reply(pair));
-  CHECK(!is_pair_reply(pair, 0x04));
-  pair.payload = from_hex("0004");
-  CHECK(is_pair_reply(pair, 0x04));
+  uint8_t code = 0;
+  CHECK(parse_pair_reply(pair, code) && code == 0x03);
+  pair.payload = from_hex("0005");
+  CHECK(parse_pair_reply(pair, code) && code == 0x05);
   pair.payload = from_hex("00");                     // plain ACK
-  CHECK(!is_pair_reply(pair));
+  CHECK(!parse_pair_reply(pair, code));
   pair.payload = from_hex("000300");
-  CHECK(!is_pair_reply(pair));
-  CHECK(!is_pair_reply(reply_from_hex("0003")));     // right payload, but TWOWAY
+  CHECK(!parse_pair_reply(pair, code));
+  pair.payload = from_hex("0103");                   // not OP_STATUS
+  CHECK(!parse_pair_reply(pair, code));
+  CHECK(!parse_pair_reply(reply_from_hex("0003"), code));  // right payload, but TWOWAY
 
   // read replies, taken from own blindding logs
   ReadReply r;

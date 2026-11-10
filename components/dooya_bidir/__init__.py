@@ -12,6 +12,10 @@ CONF_CC1101_ID = "cc1101_id"
 CONF_MOTORS = "motors"
 CONF_MOTOR_ID = "motor_id"
 CONF_ON_PAIR = "on_pair"
+CONF_PAIR_CODES = "pair_codes"
+
+# Pairing reply codes (payload 00 <code>) seen so far; they differ per motor model
+DEFAULT_PAIR_CODES = [0x03, 0x05, 0x09]
 
 dooya_bidir_ns = cg.esphome_ns.namespace("dooya_bidir")
 DooyaBidir = dooya_bidir_ns.class_(
@@ -63,7 +67,11 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_MOTORS, default=[]): cv.All(
             cv.ensure_list(MOTOR_SCHEMA), validate_unique_addresses
         ),
-        # Fired for every pairing reply. Variables: address (uint32_t), already_configured (bool)
+        cv.Optional(CONF_PAIR_CODES, default=DEFAULT_PAIR_CODES): cv.All(
+            cv.ensure_list(cv.hex_uint8_t), cv.Length(min=1)
+        ),
+        # Fired for every accepted pairing reply.
+        # Variables: address (uint32_t), pair_code (uint8_t), already_configured (bool)
         cv.Optional(CONF_ON_PAIR): automation.validate_automation({}),
     }
 ).extend(cv.COMPONENT_SCHEMA)
@@ -72,7 +80,11 @@ _CALLBACK_AUTOMATIONS = (
     automation.CallbackAutomation(
         CONF_ON_PAIR,
         "add_on_pair_callback",
-        [(cg.uint32, "address"), (cg.bool_, "already_configured")],
+        [
+            (cg.uint32, "address"),
+            (cg.uint8, "pair_code"),
+            (cg.bool_, "already_configured"),
+        ],
     ),
 )
 
@@ -103,6 +115,7 @@ async def to_code(config):
     await cg.register_parented(var, config[CONF_CC1101_ID])
     if CONF_ADDRESS in config:
         cg.add(var.set_address(config[CONF_ADDRESS]))
+    cg.add(var.set_pair_codes(config[CONF_PAIR_CODES]))
 
     for motor_config in config[CONF_MOTORS]:
         motor = cg.new_Pvariable(motor_config[CONF_ID])

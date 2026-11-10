@@ -33,6 +33,9 @@ void DooyaBidir::dump_config() {
   ESP_LOGCONFIG(TAG, "Dooya BiDir:");
   ESP_LOGCONFIG(TAG, "  Address: %08" PRIX32 "%s", this->address_,
                 this->address_from_mac_ ? " (from MAC; set `address: 0x...` to keep it when changing boards)" : "");
+  char codes[format_hex_pretty_size(16)];
+  ESP_LOGCONFIG(TAG, "  Pair codes: %s",
+                format_hex_pretty_to(codes, this->pair_codes_.data(), std::min<size_t>(this->pair_codes_.size(), 16), ' '));
   for (auto *motor : this->motors_)
     ESP_LOGCONFIG(TAG, "  Motor '%s': %08" PRIX32, motor->get_name(), motor->get_address());
 }
@@ -66,14 +69,20 @@ void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset
   if (msg.type == PacketType::TWOWAY)
     this->send_ack_(msg);  // immediately, never queued
 
-  if (is_pair_reply(msg)) {
+  uint8_t pair_code;
+  if (this->is_accepted_pair_reply_(msg, pair_code)) {
     if (motor != nullptr) {
-      ESP_LOGI(TAG, "Pairing reply from motor '%s' (%08" PRIX32 "), already configured", motor->get_name(), msg.src);
+      ESP_LOGI(TAG, "Pairing reply (code %02X) from motor '%s' (%08" PRIX32 "), already configured", pair_code,
+               motor->get_name(), msg.src);
     } else {
-      ESP_LOGI(TAG, "Paired new motor %08" PRIX32 ". Add it under `motors:` with `address: 0x%08" PRIX32 "`", msg.src,
-               msg.src);
+      ESP_LOGI(TAG, "Paired new motor %08" PRIX32 " (code %02X). Add it under `motors:` with `address: 0x%08" PRIX32 "`",
+               msg.src, pair_code, msg.src);
     }
-    this->pair_callback_.call(msg.src, motor != nullptr);
+    this->pair_callback_.call(msg.src, pair_code, motor != nullptr);
+  } else if (parse_pair_reply(msg, pair_code) && this->in_flight_.has_value() &&
+             this->in_flight_->await == Await::PAIR) {
+    ESP_LOGW(TAG, "Possible pairing reply with unknown code %02X from %08" PRIX32 ". If it is one, add 0x%02X to `pair_codes:`",
+             pair_code, msg.src, pair_code);
   }
 
   this->check_in_flight_(msg);
@@ -230,7 +239,8 @@ void DooyaBidir::check_in_flight_(const Message &msg) {
 
   // The pair request goes to our own address; the reply comes from the (unknown) motor
   if (req.await == Await::PAIR) {
-    if (is_pair_reply(msg))
+    uint8_t code;
+    if (this->is_accepted_pair_reply_(msg, code))
       this->finish_in_flight_();
     return;
   }
@@ -248,6 +258,11 @@ void DooyaBidir::check_in_flight_(const Message &msg) {
       this->sent_at_ = millis();
     }
   }
+}
+
+bool DooyaBidir::is_accepted_pair_reply_(const Message &msg, uint8_t &code) const {
+  return parse_pair_reply(msg, code) &&
+         std::find(this->pair_codes_.begin(), this->pair_codes_.end(), code) != this->pair_codes_.end();
 }
 
 void DooyaBidir::finish_in_flight_() {

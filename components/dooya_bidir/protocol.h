@@ -137,11 +137,9 @@ Message make_ack(const Message &original);
 
 // ---- Incoming messages ----
 
-// Pairing reply from a motor: payload 00 <code>. 0x03 for Dooya; other vendors may differ.
-static constexpr uint8_t DEFAULT_PAIR_CODE = 0x03;
-
-// An ACK-type packet with payload 00 <pair_code>.
-bool is_pair_reply(const Message &msg, uint8_t pair_code = DEFAULT_PAIR_CODE);
+// Pairing reply from a motor: an ACK-type packet with payload 00 <code>.
+// The code differs per motor model (seen: 03, 05, 09); which ones to accept is up to the caller.
+bool parse_pair_reply(const Message &msg, uint8_t &code);
 
 // A read reply: `len` register bytes starting at `reg` (copied, independent of the Message).
 struct ReadReply {

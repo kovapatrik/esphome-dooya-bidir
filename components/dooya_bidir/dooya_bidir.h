@@ -95,6 +95,8 @@ class DooyaBidir : public Component, public cc1101::CC1101Listener, public Paren
   bool send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway = true);
   // Pair with a motor that is in pairing mode (P2). The reply is logged with the motor's address.
   bool pair();
+  // Called for every pairing reply: (motor address, already listed under `motors:`)
+  template<typename F> void add_on_pair_callback(F &&callback) { this->pair_callback_.add(std::forward<F>(callback)); }
 
   static constexpr uint32_t ACK_TIMEOUT_MS = 150;     // measured: ~25 ms
   static constexpr uint32_t REPLY_TIMEOUT_MS = 1500;  // measured: ~500 ms
@@ -114,6 +116,7 @@ class DooyaBidir : public Component, public cc1101::CC1101Listener, public Paren
   bool key_set_{false};
   bool address_from_mac_{false};
   std::vector<DooyaMotor *> motors_;
+  CallbackManager<void(uint32_t, bool)> pair_callback_;
 
   std::deque<TxRequest> queue_;
   optional<TxRequest> in_flight_;

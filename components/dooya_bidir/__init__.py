@@ -1,3 +1,4 @@
+from esphome import automation
 import esphome.codegen as cg
 from esphome.components import cc1101
 import esphome.config_validation as cv
@@ -10,6 +11,7 @@ CONF_DOOYA_BIDIR_ID = "dooya_bidir_id"
 CONF_CC1101_ID = "cc1101_id"
 CONF_MOTORS = "motors"
 CONF_MOTOR_ID = "motor_id"
+CONF_ON_PAIR = "on_pair"
 
 dooya_bidir_ns = cg.esphome_ns.namespace("dooya_bidir")
 DooyaBidir = dooya_bidir_ns.class_(
@@ -61,8 +63,18 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_MOTORS, default=[]): cv.All(
             cv.ensure_list(MOTOR_SCHEMA), validate_unique_addresses
         ),
+        # Fired for every pairing reply. Variables: address (uint32_t), already_configured (bool)
+        cv.Optional(CONF_ON_PAIR): automation.validate_automation({}),
     }
 ).extend(cv.COMPONENT_SCHEMA)
+
+_CALLBACK_AUTOMATIONS = (
+    automation.CallbackAutomation(
+        CONF_ON_PAIR,
+        "add_on_pair_callback",
+        [(cg.uint32, "address"), (cg.bool_, "already_configured")],
+    ),
+)
 
 BRIDGE_SCHEMA = cv.Schema(
     {
@@ -98,3 +110,5 @@ async def to_code(config):
         cg.add(motor.set_name(motor_config[CONF_NAME]))
         cg.add(motor.set_address(motor_config[CONF_ADDRESS]))
         cg.add(var.register_motor(motor))
+
+    await automation.build_callback_automations(var, config, _CALLBACK_AUTOMATIONS)

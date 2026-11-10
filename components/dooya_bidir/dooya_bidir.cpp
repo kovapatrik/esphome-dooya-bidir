@@ -73,6 +73,7 @@ void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset
       ESP_LOGI(TAG, "Paired new motor %08" PRIX32 ". Add it under `motors:` with `address: 0x%08" PRIX32 "`", msg.src,
                msg.src);
     }
+    this->pair_callback_.call(msg.src, motor != nullptr);
   }
 
   this->check_in_flight_(msg);

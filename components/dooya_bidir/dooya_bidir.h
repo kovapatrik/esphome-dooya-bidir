@@ -57,6 +57,7 @@ enum class Await : uint8_t {
   NOTHING,     // one-way: done once sent
   ACK,         // two-way command: done when the motor ACKs
   READ_REPLY,  // read: done when the matching 04 LEN ADDR reply arrives
+  PAIR,        // pair request: done when any motor sends a pairing reply (ACK 00 03)
 };
 
 struct TxRequest {
@@ -92,10 +93,13 @@ class DooyaBidir : public Component, public cc1101::CC1101Listener, public Paren
   bool send(Message msg);
   // Same, from a raw payload
   bool send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway = true);
+  // Pair with a motor that is in pairing mode (P2). The reply is logged with the motor's address.
+  bool pair();
 
   static constexpr uint32_t ACK_TIMEOUT_MS = 150;     // measured: ~25 ms
   static constexpr uint32_t REPLY_TIMEOUT_MS = 1500;  // measured: ~500 ms
-  static constexpr uint8_t MAX_ATTEMPTS = 3;
+  static constexpr uint32_t PAIR_TIMEOUT_MS = 5000;
+  static constexpr uint8_t MAX_ATTEMPTS = 3;  // pair requests are sent only once
   static constexpr size_t MAX_QUEUE = 16;
 
  protected:

@@ -66,6 +66,15 @@ void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset
   if (msg.type == PacketType::TWOWAY)
     this->send_ack_(msg);  // immediately, never queued
 
+  if (is_pair_reply(msg)) {
+    if (motor != nullptr) {
+      ESP_LOGI(TAG, "Pairing reply from motor '%s' (%08" PRIX32 "), already configured", motor->get_name(), msg.src);
+    } else {
+      ESP_LOGI(TAG, "Paired new motor %08" PRIX32 ". Add it under `motors:` with `address: 0x%08" PRIX32 "`", msg.src,
+               msg.src);
+    }
+  }
+
   this->check_in_flight_(msg);
 
   if (motor != nullptr)
@@ -118,6 +127,12 @@ bool DooyaBidir::send(uint32_t dst, const std::vector<uint8_t> &payload, bool tw
   return this->send(std::move(msg));
 }
 
+// The pair request is addressed to ourselves; the motor in P2 mode replies with ACK 00 03 from its own address.
+bool DooyaBidir::pair() {
+  ESP_LOGI(TAG, "Sending pair request, the motor must be in pairing mode (P2)");
+  return this->send(make_action(this->address_, this->address_, ACT_PAIR));
+}
+
 bool DooyaBidir::send(Message msg) {
   if (msg.payload.empty())
     return false;  // e.g. make_move() with nothing to do
@@ -136,6 +151,8 @@ bool DooyaBidir::send(Message msg) {
   req.is_move = payload.size() >= 2 && payload[0] == OP_COMMAND && payload[1] == CMD_MOVE;
   if (!twoway) {
     req.await = Await::NOTHING;
+  } else if (payload.size() >= 3 && payload[0] == OP_COMMAND && payload[1] == CMD_ACTION && payload[2] == ACT_PAIR) {
+    req.await = Await::PAIR;
   } else if (payload.size() >= 3 && payload[0] == OP_READ) {
     req.await = Await::READ_REPLY;
     req.read_reg = payload[2];
@@ -165,19 +182,24 @@ bool DooyaBidir::send(Message msg) {
 void DooyaBidir::loop() {
   if (this->in_flight_.has_value()) {
     auto &req = *this->in_flight_;
-    const uint32_t timeout = req.acked ? REPLY_TIMEOUT_MS : ACK_TIMEOUT_MS;
+    const bool pairing = req.await == Await::PAIR;
+    const uint32_t timeout = pairing ? PAIR_TIMEOUT_MS : req.acked ? REPLY_TIMEOUT_MS : ACK_TIMEOUT_MS;
     if (millis() - this->sent_at_ < timeout)
       return;  // still waiting
-    if (req.attempts < MAX_ATTEMPTS) {
+    if (pairing) {
+      ESP_LOGW(TAG, "No pairing reply. Is the motor in pairing mode (P2)?");
+      this->finish_in_flight_();
+    } else if (req.attempts < MAX_ATTEMPTS) {
       ESP_LOGD(TAG, "No %s from %08" PRIX32 ", retrying (%u/%u)", req.acked ? "reply" : "ACK", req.dst,
                req.attempts + 1, MAX_ATTEMPTS);
       req.acked = false;
       this->transmit_in_flight_();
       return;
+    } else {
+      ESP_LOGW(TAG, "No %s from %08" PRIX32 " after %u attempts, giving up", req.acked ? "reply" : "ACK", req.dst,
+               MAX_ATTEMPTS);
+      this->finish_in_flight_();
     }
-    ESP_LOGW(TAG, "No %s from %08" PRIX32 " after %u attempts, giving up", req.acked ? "reply" : "ACK", req.dst,
-             MAX_ATTEMPTS);
-    this->finish_in_flight_();
   }
 
   if (this->queue_.empty()) {
@@ -201,9 +223,18 @@ void DooyaBidir::transmit_in_flight_() {
 
 // Called for every decoded packet addressed to us: does it complete the request in flight?
 void DooyaBidir::check_in_flight_(const Message &msg) {
-  if (!this->in_flight_.has_value() || msg.src != this->in_flight_->dst)
+  if (!this->in_flight_.has_value())
     return;
   auto &req = *this->in_flight_;
+
+  // The pair request goes to our own address; the reply comes from the (unknown) motor
+  if (req.await == Await::PAIR) {
+    if (is_pair_reply(msg))
+      this->finish_in_flight_();
+    return;
+  }
+  if (msg.src != req.dst)
+    return;
 
   if (req.await == Await::ACK && msg.type == PacketType::ACK) {
     this->finish_in_flight_();

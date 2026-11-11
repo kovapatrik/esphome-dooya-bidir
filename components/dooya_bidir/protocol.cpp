@@ -67,7 +67,6 @@ uint16_t crc16(const uint8_t *data, size_t len) {
   return crc;
 }
 
-// ---- Framing -----------------------------------------------------------------------
 // Frame: [length] [flags:2] [counter:2, not in ACKs] [src:4] [dst:4] [groups:2] [payload:N] [CRC:2]
 //  - length = number of bytes after the length byte, without the CRC
 //  - encrypted (if the flags say so): whole 32-bit words from offset 3; the 0-3 bytes left over stay plaintext

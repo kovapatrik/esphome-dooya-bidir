@@ -33,8 +33,6 @@ void DooyaBidir::setup() {
       this->address_ ^= 1;
     this->address_from_mac_ = true;
   }
-  if (!this->key_set_)
-    key_from_bytes(DOOYA_DEFAULT_KEY, this->key_);
   this->tx_buf_.reserve(MAX_FRAME);
   this->parent_->register_listener(this);
   this->disable_loop();  // only runs while there's something to send or wait for
@@ -318,17 +316,6 @@ bool DooyaMotor::read_position() { return this->read(REG_STATUS, 3); }
 bool DooyaMotor::read_settings() { return this->read(REG_REWIND, 2); }
 bool DooyaMotor::read_model() { return this->read(REG_MODEL, MODEL_LEN); }
 
-bool DooyaBidir::send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway, bool retry) {
-  Message msg;
-  msg.type = twoway ? PacketType::TWOWAY : PacketType::ONEWAY;
-  msg.dst = dst;
-  msg.groups = 1;  // a single group bit; the motor ignores bridge frames with several
-  if (payload.size() > msg.payload.capacity())
-    return false;
-  msg.payload.assign(payload.begin(), payload.end());
-  return this->send(std::move(msg), retry);
-}
-
 // The pair request is addressed to ourselves; the motor in P2 mode replies with ACK 00 03 from its own address.
 bool DooyaBidir::pair() {
   ESP_LOGI(TAG, "Sending pair request, the motor must be in pairing mode (P2)");
@@ -399,7 +386,7 @@ void DooyaBidir::loop() {
     const bool pairing = req.await == Await::PAIR;
     const uint32_t timeout = pairing ? PAIR_TIMEOUT_MS : req.acked ? REPLY_TIMEOUT_MS : ACK_TIMEOUT_MS;
     if (App.get_loop_component_start_time() - this->sent_at_ < timeout)
-      return;  // still waiting
+      return;
     if (pairing) {
       ESP_LOGW(TAG, "No pairing reply");
       this->finish_in_flight_();

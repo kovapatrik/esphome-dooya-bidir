@@ -19,17 +19,10 @@ static constexpr size_t ACK_HEADER_SIZE = HEADER_SIZE - 2;                // ACK
 static constexpr size_t MAX_PAYLOAD = MAX_BODY - HEADER_SIZE;             // 47
 
 enum DooyaReg : uint8_t {
-  REG_STATUS = 0x03,          // 1: 00 idle, 10 moving, 70 stopped by obstacle at bottom
+  REG_STATUS = 0x03,          // 1: DooyaStatus
   REG_POSITION = 0x04,        // 2: 8.8 fixed-point percent (0 = open in normal direction)
   REG_MODEL = 0x11,           // 8: ASCII, e.g. "DM45EV/S" (MODEL_LEN)
-  REG_ENCODER = 0x21,         // 4: current, centred on 0x50000000
-  REG_LIMIT_TOP = 0x25,       // 4: encoder value
-  REG_LIMIT_BOTTOM = 0x29,    // 4: encoder value
-  REG_FAVOURITE_1 = 0x2D,     // 4: encoder value
-  REG_FAVOURITE_2 = 0x31,     // 4: encoder value
-  REG_COUNTER = 0x3D,         // 1: changes over time (rolling code?)
   REG_DIRECTION = 0x45,       // 1: DooyaDirection
-  REG_FAVOURITE_MASK = 0x46,  // 1: bitmask of set favourites
   REG_REWIND = 0x52,          // 1: 00 off, 01 on (rewind at obstacle)
   REG_SENSITIVITY = 0x53,     // 1: DooyaSensitivity
   REG_RADIO = 0x85,           // 1: bit 3 (REPEATER_BIT) = signal repeater, other bits unknown
@@ -42,7 +35,8 @@ static constexpr uint8_t MODEL_LEN = 8;
 enum DooyaStatus : uint8_t {
   STATUS_IDLE = 0x00,
   STATUS_MOVING = 0x10,
-  STATUS_OBSTACLE = 0x70,
+  STATUS_TOP_LIMIT = 0x60,     // last stopped at the top limit (kept while moving away)
+  STATUS_BOTTOM_LIMIT = 0x70,  // last stopped at the bottom limit (kept while moving away)
 };
 
 enum DooyaDirection : uint8_t {
@@ -72,13 +66,11 @@ enum DooyaCommand : uint8_t {
   CMD_MOVE = 0x04,    // 02 04 <mode> <position %> <tilt degrees>
 };
 
-// CMD_MOVE bits
 enum DooyaMove : uint8_t {
     MOVE_TILT = 0x20,
     MOVE_POSITION = 0x40
 };
 
-// CMD_ACTION codes
 enum DooyaAction : uint8_t {
   ACT_OPEN = 0x01,
   ACT_CLOSE = 0x02,
@@ -92,7 +84,6 @@ enum DooyaAction : uint8_t {
   ACT_PAIR = 0x13,
   ACT_DIRECTION_NORMAL = 0x15,
   ACT_DIRECTION_REVERSED = 0x16,
-  ACT_DIRECTION_TOGGLE = 0x17,
   ACT_SAVE_FAVOURITE_2 = 0x18,  // save favourite n at the current position
   ACT_DELETE_FAVOURITE_2 = 0x19,
   ACT_SAVE_FAVOURITE_3 = 0x1A,
@@ -142,7 +133,6 @@ template<size_t N> class ByteBuffer {
     this->len_ = std::min(n, N);
     std::fill_n(this->data_.begin(), this->len_, value);
   }
-  void clear() { this->len_ = 0; }
 
   size_t size() const { return this->len_; }
   bool empty() const { return this->len_ == 0; }
@@ -199,13 +189,10 @@ bool xxtea_decrypt(uint32_t *v, size_t n, const uint32_t key[4], uint32_t base_r
 // CRC-16/CMS (poly 0x8005, init 0xFFFF, not reflected, no final XOR).
 uint16_t crc16(const uint8_t *data, size_t len);
 
-// Payload builders
 Message make_read(uint32_t src_address, uint32_t dst_address, uint8_t len, uint8_t reg_address);
 Message make_action(uint32_t src_address, uint32_t dst_address, DooyaAction action, uint8_t param = 0);
 Message make_move(uint32_t src_address, uint32_t dst_address, int position_percent, int tilt_degrees);
 Message make_ack(const Message &original);
-
-// ---- Incoming messages ----
 
 // Pairing reply from a motor: an ACK-type packet with payload 00 <code>.
 // The code differs per motor model (seen: 03, 05, 09); which ones to accept is up to the caller.
@@ -226,11 +213,10 @@ struct MotorState {
   std::optional<DooyaDirection> direction;
   std::optional<bool> rewind;
   std::optional<DooyaSensitivity> sensitivity;
-  std::optional<bool> repeater;  // signal repeater
+  std::optional<bool> repeater;
   std::optional<std::string> model;  // e.g. "DM45EV/S"
 };
 
-// Bits for the fields of MotorState
 enum MotorField : uint8_t {
   FIELD_STATUS = 1 << 0,
   FIELD_POSITION = 1 << 1,

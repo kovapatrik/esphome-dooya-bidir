@@ -19,13 +19,11 @@ class DooyaMotor;
 class DooyaDevice {
  public:
   void set_motor(DooyaMotor *motor) { this->motor_ = motor; }
-  // Every message from the motor (optional)
   virtual void on_message(const Message &msg, float rssi) {}
   // A reply updated the motor's state; `fields` = the MotorField bits that were updated
   virtual void on_state_changed(const MotorState &state, uint8_t fields) {}
   // The motor is being (re)read, at boot: queue reads for the registers this device needs (position is always read)
   virtual void on_refresh() {}
-  // The motor started or stopped answering
   virtual void on_availability_changed(bool online) {}
 
  protected:
@@ -61,9 +59,7 @@ class DooyaMotor : public Parented<DooyaBidir> {
   void add_device(DooyaDevice *device) { this->devices_.push_back(device); }
 
   void on_message(const Message &msg, float rssi);
-  const MotorState &get_state() const { return this->state_; }
 
-  // Commands (queued by the bridge)
   bool send_action(DooyaAction action);
   bool send_move(float position_percent);  // 0 = open, 100 = closed
   bool set_direction(DooyaDirection direction);
@@ -83,8 +79,6 @@ class DooyaMotor : public Parented<DooyaBidir> {
   // Read registers [first, last] (8 at a time, one after another) and log them as a hex table,
   // together with the registers that changed since the previous dump.
   bool dump_registers(uint8_t first = 0x00, uint8_t last = 0xFF);
-  // Empty until the motor answered or failed to answer
-  optional<bool> is_online() const { return this->online_; }
 
   static constexpr uint8_t OFFLINE_AFTER = 2;  // failed requests in a row (each already retried)
 
@@ -112,9 +106,9 @@ class DooyaMotor : public Parented<DooyaBidir> {
 
   optional<bool> online_;
   uint8_t missed_{0};          // failed requests in a row
-  uint32_t last_seen_{0};      // last message from the motor
+  uint32_t last_seen_{0};
   bool seen_{false};
-  uint32_t last_polled_{0};    // last refresh/poll request
+  uint32_t last_polled_{0};
   bool polled_{false};
 };
 
@@ -122,26 +116,20 @@ class DooyaBidir : public PollingComponent, public cc1101::CC1101Listener, publi
  public:
   void setup() override;
   void loop() override;
-  void update() override;  // polls every motor
+  void update() override;
   void dump_config() override;
 
-  // cc1101::CC1101Listener
   void on_packet(const std::vector<uint8_t> &packet, float freq_offset, float rssi, uint8_t lqi) override;
 
   void set_address(uint32_t address) { this->address_ = address; }
   uint32_t get_address() const { return this->address_; }
-  void set_key(const uint8_t key[16]) {
-    key_from_bytes(key, this->key_);
-    this->key_set_ = true;
-  }
+  void set_key(const std::array<uint8_t, 16> &key) { key_from_bytes(key.data(), this->key_); }
   void register_motor(DooyaMotor *motor) { this->motors_.push_back(motor); }
   DooyaMotor *get_motor(uint32_t address) const;
 
   // Queue a message (src is set to this bridge's address). Returns false if it can't be encoded or the queue is full.
   // retry = false: send once even if no ACK/reply arrives (for commands that mustn't be repeated)
   bool send(Message msg, bool retry = true);
-  // Same, from a raw payload
-  bool send(uint32_t dst, const std::vector<uint8_t> &payload, bool twoway = true, bool retry = true);
   // Pair with a motor that is in pairing mode (P2). The reply is logged with the motor's address.
   bool pair();
   // Pairing reply codes (payload 00 <code>) to accept; they differ per motor model
@@ -164,11 +152,10 @@ class DooyaBidir : public PollingComponent, public cc1101::CC1101Listener, publi
   bool is_accepted_pair_reply_(const Message &msg, uint8_t &code) const;
 
   uint32_t address_{0};  // 0 = not configured, derived from MAC in setup()
-  uint32_t key_[4]{};    // XXTEA key words, set from DOOYA_DEFAULT_KEY in setup() unless configured
-  bool key_set_{false};
+  uint32_t key_[4]{};    // XXTEA key words (YAML `key:`, default DOOYA_DEFAULT_KEY)
   bool address_from_mac_{false};
   std::vector<DooyaMotor *> motors_;
-  std::vector<uint8_t> pair_codes_{0x03, 0x05, 0x09};
+  std::vector<uint8_t> pair_codes_;  // set from YAML (default in __init__.py)
   CallbackManager<void(uint32_t, uint8_t, bool)> pair_callback_;
 
   StaticRingBuffer<TxRequest, MAX_QUEUE> queue_;

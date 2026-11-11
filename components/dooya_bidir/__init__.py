@@ -2,7 +2,7 @@ from esphome import automation
 import esphome.codegen as cg
 from esphome.components import cc1101
 import esphome.config_validation as cv
-from esphome.const import CONF_ADDRESS, CONF_ID, CONF_NAME
+from esphome.const import CONF_ADDRESS, CONF_ID, CONF_KEY, CONF_NAME
 
 CODEOWNERS = ["@kovapatrik"]
 DEPENDENCIES = ["cc1101"]
@@ -14,6 +14,9 @@ CONF_MOTORS = "motors"
 CONF_MOTOR_ID = "motor_id"
 CONF_ON_PAIR = "on_pair"
 CONF_PAIR_CODES = "pair_codes"
+
+# XXTEA network key shared by Dooya bidirectional devices (16 bytes, NUL-padded)
+DEFAULT_KEY = "DOOYA 20141625"
 
 # Pairing reply codes (payload 00 <code>) seen so far; they differ per motor model
 DEFAULT_PAIR_CODES = [0x03, 0x05, 0x09]
@@ -27,6 +30,20 @@ DooyaBidir = dooya_bidir_ns.class_(
 )
 DooyaMotor = dooya_bidir_ns.class_("DooyaMotor", cg.Parented.template(DooyaBidir))
 DooyaDevice = dooya_bidir_ns.class_("DooyaDevice")
+
+
+def validate_key(value):
+    """16-byte XXTEA key: 32 hex digits, or text of up to 16 bytes (NUL-padded)."""
+    value = cv.string_strict(value)
+    if len(value) == 32:
+        try:
+            return list(bytes.fromhex(value))
+        except ValueError:
+            pass
+    key = value.encode()
+    if len(key) > 16:
+        raise cv.Invalid("key must be 32 hex digits or text of at most 16 bytes")
+    return list(key.ljust(16, b"\0"))
 
 
 def validate_address(value):
@@ -68,6 +85,8 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_MOTORS, default=[]): cv.All(
             cv.ensure_list(MOTOR_SCHEMA), validate_unique_addresses
         ),
+        # Network key; only needed if your devices don't use Dooya's default
+        cv.Optional(CONF_KEY, default=DEFAULT_KEY): validate_key,
         cv.Optional(CONF_PAIR_CODES, default=DEFAULT_PAIR_CODES): cv.All(
             cv.ensure_list(cv.hex_uint8_t), cv.Length(min=1)
         ),
@@ -116,6 +135,7 @@ async def to_code(config):
     await cg.register_parented(var, config[CONF_CC1101_ID])
     if (address := config.get(CONF_ADDRESS)) is not None:
         cg.add(var.set_address(address))
+    cg.add(var.set_key(config[CONF_KEY]))
     cg.add(var.set_pair_codes(config[CONF_PAIR_CODES]))
 
     for motor_config in config[CONF_MOTORS]:

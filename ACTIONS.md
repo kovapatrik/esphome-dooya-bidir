@@ -20,7 +20,7 @@ Legend: ✅ confirmed · ⚠️ does something, meaning uncertain / risky · ✗
 | `02` | close | moves down | ✅ |
 | `03` | stop | stops | ✅ |
 | `04` | step up | small step **up** (about −1.1 %, occasionally tiny), param ignored | ✅ |
-| `05` | step down | small step **down** (+1.00 %), param ignored; ignored on every second send | ✅ |
+| `05` | step down | small step **down** (+1.00 %), param ignored. An early test saw every second send ignored; 2026-11-11, 6 sends 6 s apart all moved +1 % and stayed, so it was probably sending too fast or an early report | ✅ |
 | `06` | favourite 1 | goes to favourite 1 (0x2D–30) | ✅ |
 | `07` | — | nothing (4- and 5-byte forms, various params). Re-tested 2026-11-10 with register diffs (favourite 1 unset): no change. 2026-11-11: params `01 02 03 05 0A 19 32 4B 64 80 FF`, with dumps: no change | ✗ |
 | `08` | — | nothing (4- and 5-byte forms, various params). Re-tested 2026-11-10 with register diffs (favourite 1 unset): no change. 2026-11-11: same param list as `07`, with dumps: no change | ✗ |

@@ -22,7 +22,7 @@ Two full dumps at rest are identical: nothing changes on its own. Movement chang
 |---|---|---|---|
 | 0x00–01 | `00 00` | ? | ❓ |
 | 0x02 | `1C` | status/config bits: `10` without limits, `1C` with limits set (`0x0C` = limits set?), `76` after action `2C` (position lost, cleared by a run to the end limit), `6C` after a power cycle | ❓ |
-| **0x03** | `00` | **Status**: `00` idle, `10` moving, `60` at the top limit after a run to the end (seen 2026-11-10), `70` resting at the bottom after an obstacle bounce (cleared by the next move) | ✅ |
+| **0x03** | `00` | **Where the motor last stopped**: `00` between the limits, `60` at the top limit, `70` at the bottom limit. It changes only when the motor stops, so during a move it keeps the old value (2026-11-11: `00` while closing from the middle, `70` while opening from the bottom). `10` ("moving") was seen early on but not again. No obstacle value: the motor didn't stop when held, even at sensitivity mode II (going down, a fabric blind just goes slack) | ✅ |
 | **0x04** | `23` | **Position, whole %**: 0 = open, 100 = closed. Reversing the direction flips the scale together with open/close | ✅ |
 | **0x05** | `B4` | **Position, fraction in 1/256 %** (0x04–05 = 8.8 fixed point) | ✅ |
 | 0x06 | `6C` → `FA` | ? Changed to `FA` by action `2B` (run while the motor had no limits) and stayed | ❓ |

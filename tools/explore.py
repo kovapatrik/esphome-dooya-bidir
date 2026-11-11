@@ -117,7 +117,7 @@ async def main() -> None:
     log: asyncio.Queue[str] = asyncio.Queue()
     client.subscribe_logs(
         lambda msg: log.put_nowait(ANSI.sub("", msg.message.decode(errors="replace"))),
-        log_level=LogLevel.LOG_LEVEL_DEBUG,
+        log_level=LogLevel.LOG_LEVEL_VERBOSE,  # RX/TX lines are VERBOSE
     )
     ex = Explorer(client, {s.name: s for s in services}, log)
 

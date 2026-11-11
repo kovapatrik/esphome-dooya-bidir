@@ -52,6 +52,8 @@ cover:
     name: Living Room Blind
 ```
 
+The `cc1101` settings above (except the pins) must stay as they are, because they match the motors' radio. If one is wrong or missing, `esphome config` fails and lists the values to use.
+
 [example.yaml](example.yaml) has a complete configuration with every entity.
 
 ### `dooya_bidir` options

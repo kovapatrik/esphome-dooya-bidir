@@ -1,8 +1,9 @@
 from esphome import automation
+import esphome.final_validate as fv
 import esphome.codegen as cg
 from esphome.components import cc1101
 import esphome.config_validation as cv
-from esphome.const import CONF_ADDRESS, CONF_ID, CONF_KEY, CONF_NAME
+from esphome.const import CONF_ADDRESS, CONF_FREQUENCY, CONF_ID, CONF_KEY, CONF_NAME
 
 CODEOWNERS = ["@kovapatrik"]
 DEPENDENCIES = ["cc1101"]
@@ -106,6 +107,37 @@ _CALLBACK_AUTOMATIONS = (
             (cg.bool_, "already_configured"),
         ],
     ),
+)
+
+# The motors' radio settings; the referenced cc1101 must use exactly these.
+# key: (validated value, as written in YAML)
+RADIO_SETTINGS = {
+    cc1101.CONF_MODULATION_TYPE: ("GFSK", "GFSK"),
+    cc1101.CONF_SYMBOL_RATE: (40000, "40000"),
+    cc1101.CONF_FSK_DEVIATION: (20000, "20kHz"),
+    cc1101.CONF_SYNC_MODE: ("30/32", "30/32"),
+    cc1101.CONF_SYNC1: (0x2D, "0x2D"),
+    cc1101.CONF_SYNC0: (0xD4, "0xD4"),
+    cc1101.CONF_PACKET_MODE: (True, "true"),
+    cc1101.CONF_PACKET_LENGTH: (0, "0"),
+}
+
+
+def validate_radio(radio):
+    wrong = []
+    if not 433.90e6 <= radio[CONF_FREQUENCY] <= 433.95e6:
+        wrong.append(f"{CONF_FREQUENCY}: 433.925MHz")
+    for key, (expected, shown) in RADIO_SETTINGS.items():
+        if radio.get(key) != expected:
+            wrong.append(f"{key}: {shown}")
+    if wrong:
+        raise cv.Invalid("dooya_bidir needs these cc1101 settings: " + ", ".join(wrong))
+    return radio
+
+
+FINAL_VALIDATE_SCHEMA = cv.Schema(
+    {cv.Required(CONF_CC1101_ID): fv.id_declaration_match_schema(validate_radio)},
+    extra=cv.ALLOW_EXTRA,
 )
 
 BRIDGE_SCHEMA = cv.Schema(

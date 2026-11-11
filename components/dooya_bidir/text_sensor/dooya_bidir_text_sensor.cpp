@@ -4,7 +4,7 @@
 
 namespace esphome::dooya_bidir {
 
-static const char *const TAG = "dooya_bidir.text_sensor";
+ESPHOME_LOG_TAG(TAG, "dooya_bidir.text_sensor");
 
 void DooyaModelTextSensor::dump_config() {
   LOG_TEXT_SENSOR("", "Dooya model", this);

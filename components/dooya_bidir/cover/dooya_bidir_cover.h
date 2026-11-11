@@ -6,9 +6,8 @@
 
 namespace esphome::dooya_bidir {
 
-class DooyaBidirCover : public cover::Cover, public Component, public DooyaDevice {
+class DooyaBidirCover final : public cover::Cover, public Component, public DooyaDevice {
  public:
-  void setup() override;
   void dump_config() override;
 
   cover::CoverTraits get_traits() override;

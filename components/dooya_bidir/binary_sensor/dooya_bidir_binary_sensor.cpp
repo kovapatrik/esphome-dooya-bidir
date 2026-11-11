@@ -4,7 +4,7 @@
 
 namespace esphome::dooya_bidir {
 
-static const char *const TAG = "dooya_bidir.binary_sensor";
+ESPHOME_LOG_TAG(TAG, "dooya_bidir.binary_sensor");
 
 void DooyaConnectedBinarySensor::dump_config() {
   LOG_BINARY_SENSOR("", "Dooya connected", this);

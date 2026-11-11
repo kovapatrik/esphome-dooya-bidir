@@ -7,7 +7,7 @@
 namespace esphome::dooya_bidir {
 
 // Signal repeater (REG_RADIO, REPEATER_BIT), set with ACT_REPEATER_ON / ACT_REPEATER_OFF
-class DooyaRepeaterSwitch : public switch_::Switch, public Component, public DooyaDevice {
+class DooyaRepeaterSwitch final : public switch_::Switch, public Component, public DooyaDevice {
  public:
   void dump_config() override;
   void on_refresh() override;

@@ -1,10 +1,12 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
-#include <vector>
 
 namespace esphome::dooya_bidir {
 
@@ -117,6 +119,55 @@ enum class Encryption : uint8_t {
 inline Encryption packet_encryption(uint16_t flags) { return static_cast<Encryption>((flags >> 12) & 3); }
 inline Encryption packet_encryption(PacketType type) { return packet_encryption(static_cast<uint16_t>(type)); }
 
+// Fixed-capacity byte buffer: the parts of std::vector this code needs, without heap allocation.
+template<size_t N> class ByteBuffer {
+ public:
+  ByteBuffer() = default;
+  ByteBuffer(std::initializer_list<uint8_t> init) { this->assign(init.begin(), init.end()); }
+
+  // false (and unchanged) if the buffer is full
+  bool push_back(uint8_t b) {
+    if (this->len_ >= N)
+      return false;
+    this->data_[this->len_++] = b;
+    return true;
+  }
+  // Copies at most N bytes
+  template<typename It> void assign(It first, It last) {
+    this->len_ = 0;
+    for (; first != last && this->len_ < N; ++first)
+      this->data_[this->len_++] = static_cast<uint8_t>(*first);
+  }
+  void assign(size_t n, uint8_t value) {
+    this->len_ = std::min(n, N);
+    std::fill_n(this->data_.begin(), this->len_, value);
+  }
+  void clear() { this->len_ = 0; }
+
+  size_t size() const { return this->len_; }
+  bool empty() const { return this->len_ == 0; }
+  static constexpr size_t capacity() { return N; }
+  uint8_t *data() { return this->data_.data(); }
+  const uint8_t *data() const { return this->data_.data(); }
+  uint8_t &operator[](size_t i) { return this->data_[i]; }
+  uint8_t operator[](size_t i) const { return this->data_[i]; }
+  uint8_t *begin() { return this->data(); }
+  uint8_t *end() { return this->data() + this->len_; }
+  const uint8_t *begin() const { return this->data(); }
+  const uint8_t *end() const { return this->data() + this->len_; }
+
+  bool operator==(const ByteBuffer &other) const {
+    return std::equal(this->begin(), this->end(), other.begin(), other.end());
+  }
+
+ protected:
+  std::array<uint8_t, N> data_{};
+  size_t len_{0};
+};
+
+using Payload = ByteBuffer<MAX_PAYLOAD>;
+using Frame = ByteBuffer<MAX_FRAME>;  // [length][body][CRC]
+
 // A decoded frame: header + plaintext payload.
 struct Message {
   PacketType type{PacketType::ONEWAY};
@@ -124,7 +175,7 @@ struct Message {
   uint32_t src{0};
   uint32_t dst{0};
   uint16_t groups{0};
-  std::vector<uint8_t> payload;
+  Payload payload;
 };
 
 // Frame [length][body][CRC] -> Message. The CRC is optional (checked if present).
@@ -132,7 +183,7 @@ struct Message {
 bool decode(const uint8_t *frame, size_t len, const uint32_t key[4], Message &out);
 
 // Message -> full frame [length][body][CRC]. Empty on error.
-std::vector<uint8_t> encode(const Message &msg, const uint32_t key[4]);
+Frame encode(const Message &msg, const uint32_t key[4]);
 
 // 16 key bytes -> 4 XXTEA key words (same byte order as the frame data)
 void key_from_bytes(const uint8_t bytes[16], uint32_t key[4]);

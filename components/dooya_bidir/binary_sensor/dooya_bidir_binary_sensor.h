@@ -7,14 +7,14 @@
 namespace esphome::dooya_bidir {
 
 // ON while the motor answers
-class DooyaConnectedBinarySensor : public binary_sensor::BinarySensor, public Component, public DooyaDevice {
+class DooyaConnectedBinarySensor final : public binary_sensor::BinarySensor, public Component, public DooyaDevice {
  public:
   void dump_config() override;
   void on_availability_changed(bool online) override { this->publish_state(online); }
 };
 
 // Rewind at obstacle (REG_REWIND)
-class DooyaRewindBinarySensor : public binary_sensor::BinarySensor, public Component, public DooyaDevice {
+class DooyaRewindBinarySensor final : public binary_sensor::BinarySensor, public Component, public DooyaDevice {
  public:
   void dump_config() override;
   void on_refresh() override { this->motor_->read_settings(); }

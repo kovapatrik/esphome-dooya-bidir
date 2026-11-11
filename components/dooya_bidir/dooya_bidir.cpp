@@ -2,12 +2,13 @@
 
 #include <algorithm>
 
+#include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
 namespace esphome::dooya_bidir {
 
-static const char *const TAG = "dooya_bidir";
+ESPHOME_LOG_TAG(TAG, "dooya_bidir");
 
 static const char *packet_type_name(PacketType type) {
   switch (type) {
@@ -34,6 +35,7 @@ void DooyaBidir::setup() {
   }
   if (!this->key_set_)
     key_from_bytes(DOOYA_DEFAULT_KEY, this->key_);
+  this->tx_buf_.reserve(MAX_FRAME);
   this->parent_->register_listener(this);
   this->disable_loop();  // only runs while there's something to send or wait for
 
@@ -48,20 +50,22 @@ void DooyaBidir::update() {
 }
 
 void DooyaBidir::dump_config() {
-  ESP_LOGCONFIG(TAG, "Dooya BiDir:");
-  LOG_UPDATE_INTERVAL(this);
-  ESP_LOGCONFIG(TAG, "  Address: %08" PRIX32 "%s", this->address_,
-                this->address_from_mac_ ? " (from MAC; set `address: 0x...` to keep it when changing boards)" : "");
   char codes[format_hex_pretty_size(16)];
-  ESP_LOGCONFIG(TAG, "  Pair codes: %s",
-                format_hex_pretty_to(codes, this->pair_codes_.data(), std::min<size_t>(this->pair_codes_.size(), 16), ' '));
+  const size_t n_codes = std::min<size_t>(this->pair_codes_.size(), 16);
+  ESP_LOGCONFIG(TAG,
+                "Dooya BiDir:\n"
+                "  Address: %08" PRIX32 "%s\n"
+                "  Pair codes: %s",
+                this->address_, this->address_from_mac_ ? " (from MAC)" : "",
+                format_hex_pretty_to(codes, this->pair_codes_.data(), n_codes, ' '));
+  LOG_UPDATE_INTERVAL(this);
   for (auto *motor : this->motors_)
     ESP_LOGCONFIG(TAG, "  Motor '%s': %08" PRIX32, motor->get_name(), motor->get_address());
 }
 
 void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset, float rssi, uint8_t lqi) {
   char hex[format_hex_pretty_size(64)];
-  ESP_LOGV(TAG, "RX raw (%u B, rssi %.1f, lqi %u): %s", (unsigned) packet.size(), rssi, lqi,
+  ESP_LOGVV(TAG, "RX raw (%u B, rssi %.1f, lqi %u): %s", (unsigned) packet.size(), rssi, lqi,
            format_hex_pretty_to(hex, packet.data(), packet.size(), ' '));
 
   // In variable-length mode the CC1101 strips the length byte (and Dooya's CRC isn't delivered):
@@ -74,7 +78,7 @@ void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset
 
   Message msg;
   if (!decode(frame, packet.size() + 1, this->key_, msg)) {
-    ESP_LOGD(TAG, "RX undecodable packet (%u B)", (unsigned) packet.size());
+    ESP_LOGV(TAG, "RX undecodable packet (%u B)", (unsigned) packet.size());
     return;
   }
 
@@ -83,7 +87,7 @@ void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset
   char counter[5] = "----";
   if (msg.type != PacketType::ACK)
     snprintf(counter, sizeof(counter), "%04X", msg.counter);
-  ESP_LOGD(TAG, "RX %08" PRIX32 " (%s) -> %08" PRIX32 " [%s ctr %s grp %04X]: %s", msg.src,
+  ESP_LOGV(TAG, "RX %08" PRIX32 " (%s) -> %08" PRIX32 " [%s ctr %s grp %04X]: %s", msg.src,
            motor != nullptr ? motor->get_name() : "unknown", msg.dst, packet_type_name(msg.type), counter, msg.groups,
            format_hex_pretty_to(hex, msg.payload.data(), msg.payload.size(), ' '));
 
@@ -99,14 +103,12 @@ void DooyaBidir::on_packet(const std::vector<uint8_t> &packet, float freq_offset
       ESP_LOGI(TAG, "Pairing reply (code %02X) from motor '%s' (%08" PRIX32 "), already configured", pair_code,
                motor->get_name(), msg.src);
     } else {
-      ESP_LOGI(TAG, "Paired new motor %08" PRIX32 " (code %02X). Add it under `motors:` with `address: 0x%08" PRIX32 "`",
-               msg.src, pair_code, msg.src);
+      ESP_LOGI(TAG, "Paired new motor %08" PRIX32 " (code %02X), not in `motors:`", msg.src, pair_code);
     }
     this->pair_callback_.call(msg.src, pair_code, motor != nullptr);
   } else if (parse_pair_reply(msg, pair_code) && this->in_flight_.has_value() &&
              this->in_flight_->await == Await::PAIR) {
-    ESP_LOGW(TAG, "Possible pairing reply with unknown code %02X from %08" PRIX32 ". If it is one, add 0x%02X to `pair_codes:`",
-             pair_code, msg.src, pair_code);
+    ESP_LOGW(TAG, "Pairing reply with unknown code %02X from %08" PRIX32 " (not in `pair_codes:`)", pair_code, msg.src);
   }
 
   this->check_in_flight_(msg);
@@ -320,8 +322,10 @@ bool DooyaBidir::send(uint32_t dst, const std::vector<uint8_t> &payload, bool tw
   Message msg;
   msg.type = twoway ? PacketType::TWOWAY : PacketType::ONEWAY;
   msg.dst = dst;
-  msg.groups = 1;  // TODO: confirm
-  msg.payload = payload;
+  msg.groups = 1;  // a single group bit; the motor ignores bridge frames with several
+  if (payload.size() > msg.payload.capacity())
+    return false;
+  msg.payload.assign(payload.begin(), payload.end());
   return this->send(std::move(msg), retry);
 }
 
@@ -349,7 +353,7 @@ bool DooyaBidir::send(Message msg, bool retry) {
     return false;
   }
   char hex[format_hex_pretty_size(MAX_PAYLOAD)];
-  ESP_LOGD(TAG, "TX queued -> %08" PRIX32 " [%s ctr %04X grp %04X]: %s", dst, packet_type_name(msg.type), msg.counter,
+  ESP_LOGV(TAG, "TX queued -> %08" PRIX32 " [%s ctr %04X grp %04X]: %s", dst, packet_type_name(msg.type), msg.counter,
            msg.groups, format_hex_pretty_to(hex, payload.data(), payload.size(), ' '));
   req.is_move = payload.size() >= 2 && payload[0] == OP_COMMAND && payload[1] == CMD_MOVE;
   if (!twoway) {
@@ -381,11 +385,10 @@ bool DooyaBidir::send(Message msg, bool retry) {
     }
   }
 
-  if (this->queue_.size() >= MAX_QUEUE) {
+  if (!this->queue_.push(req)) {
     ESP_LOGW(TAG, "TX queue full, dropping packet to %08" PRIX32, dst);
     return false;
   }
-  this->queue_.push_back(std::move(req));
   this->enable_loop();
   return true;
 }
@@ -395,13 +398,13 @@ void DooyaBidir::loop() {
     auto &req = *this->in_flight_;
     const bool pairing = req.await == Await::PAIR;
     const uint32_t timeout = pairing ? PAIR_TIMEOUT_MS : req.acked ? REPLY_TIMEOUT_MS : ACK_TIMEOUT_MS;
-    if (millis() - this->sent_at_ < timeout)
+    if (App.get_loop_component_start_time() - this->sent_at_ < timeout)
       return;  // still waiting
     if (pairing) {
-      ESP_LOGW(TAG, "No pairing reply. Is the motor in pairing mode (P2)?");
+      ESP_LOGW(TAG, "No pairing reply");
       this->finish_in_flight_();
     } else if (req.attempts < req.max_attempts) {
-      ESP_LOGD(TAG, "No %s from %08" PRIX32 ", retrying (%u/%u)", req.acked ? "reply" : "ACK", req.dst,
+      ESP_LOGV(TAG, "No %s from %08" PRIX32 ", retrying (%u/%u)", req.acked ? "reply" : "ACK", req.dst,
                req.attempts + 1, req.max_attempts);
       req.acked = false;
       this->transmit_in_flight_();
@@ -420,7 +423,7 @@ void DooyaBidir::loop() {
     return;
   }
   this->in_flight_ = std::move(this->queue_.front());
-  this->queue_.pop_front();
+  this->queue_.pop();
   this->transmit_in_flight_();
 }
 
@@ -482,9 +485,10 @@ void DooyaBidir::send_ack_(const Message &to) {
 
 // encode() builds the whole frame incl. length byte and CRC. In variable-length mode the CC1101 would add
 // its own length byte (counting the CRC too), so send in fixed-length mode and switch back for RX.
-bool DooyaBidir::transmit_frame_(const std::vector<uint8_t> &frame) {
+bool DooyaBidir::transmit_frame_(const Frame &frame) {
+  this->tx_buf_.assign(frame.begin(), frame.end());  // within the reserved capacity: no allocation
   this->parent_->set_packet_length(static_cast<uint8_t>(frame.size()));
-  auto err = this->parent_->transmit_packet(frame);
+  auto err = this->parent_->transmit_packet(this->tx_buf_);
   // transmit_packet() already re-entered RX with the fixed-length settings. Restore PKTLEN to the maximum
   // (in variable-length mode it's the largest accepted packet), switch back to variable length, and
   // re-enter RX through IDLE so the restored settings apply.

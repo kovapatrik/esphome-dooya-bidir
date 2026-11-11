@@ -4,7 +4,7 @@
 
 namespace esphome::dooya_bidir {
 
-static const char *const TAG = "dooya_bidir.sensor";
+ESPHOME_LOG_TAG(TAG, "dooya_bidir.sensor");
 
 void DooyaRssiSensor::dump_config() {
   LOG_SENSOR("", "Dooya RSSI", this);

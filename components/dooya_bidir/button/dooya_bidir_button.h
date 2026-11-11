@@ -7,7 +7,7 @@ namespace esphome::dooya_bidir {
 
 // ACT_PAIR: bridge button, pairs a motor in P2 mode. Any other action: sent to `motor_`.
 // With a dump range set: logs a register dump of `motor_` instead.
-class DooyaBidirButton : public button::Button, public Parented<DooyaBidir> {
+class DooyaBidirButton final : public button::Button, public Parented<DooyaBidir> {
  public:
   void set_action(DooyaAction action) { this->action_ = action; }
   void set_motor(DooyaMotor *motor) { this->motor_ = motor; }

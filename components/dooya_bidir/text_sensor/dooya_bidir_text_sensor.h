@@ -7,7 +7,7 @@
 namespace esphome::dooya_bidir {
 
 // Model name (REG_MODEL), read once at boot
-class DooyaModelTextSensor : public text_sensor::TextSensor, public Component, public DooyaDevice {
+class DooyaModelTextSensor final : public text_sensor::TextSensor, public Component, public DooyaDevice {
  public:
   void dump_config() override;
   void on_refresh() override { this->motor_->read_model(); }
@@ -15,7 +15,7 @@ class DooyaModelTextSensor : public text_sensor::TextSensor, public Component, p
 };
 
 // Obstacle sensitivity (REG_SENSITIVITY): High / Medium / Low
-class DooyaSensitivityTextSensor : public text_sensor::TextSensor, public Component, public DooyaDevice {
+class DooyaSensitivityTextSensor final : public text_sensor::TextSensor, public Component, public DooyaDevice {
  public:
   void dump_config() override;
   void on_refresh() override { this->motor_->read_settings(); }

@@ -133,8 +133,8 @@ static void test_encode_decode_roundtrip() {
     m.payload.assign(MAX_PAYLOAD, 0x11);
     auto f = encode(m, key);
     CHECK(f.size() == MAX_FRAME && f[0] == MAX_BODY);
-    m.payload.push_back(0x11);
-    CHECK(encode(m, key).empty());
+    CHECK(!m.payload.push_back(0x11));  // the payload type holds no more than MAX_PAYLOAD
+    CHECK(m.payload.size() == MAX_PAYLOAD);
   }
 
   // encrypted: the src/dst bytes are not visible in plaintext
@@ -145,7 +145,7 @@ static void test_encode_decode_roundtrip() {
   // corrupted body is caught by the CRC (only when the CRC is present)
   Message out;
   auto bad = frame;
-  bad.back() ^= 1;
+  bad[bad.size() - 1] ^= 1;
   CHECK(!decode(bad.data(), bad.size(), key, out));
   bad = frame;
   bad[6] ^= 1;
@@ -162,24 +162,31 @@ static void test_encode_decode_roundtrip() {
   CHECK(same(ack, out) && out.counter == 0);
 }
 
-static Message reply_from_hex(const char *payload_hex) {
+static Payload payload_hex(const char *hex) {
+  auto bytes = from_hex(hex);
+  Payload p;
+  p.assign(bytes.begin(), bytes.end());
+  return p;
+}
+
+static Message reply_from_hex(const char *hex) {
   Message m;
   m.type = PacketType::TWOWAY;
   m.src = 0x0CCB3466;
   m.dst = 0x78DA1CD5;
   m.groups = 1;
-  m.payload = from_hex(payload_hex);
+  m.payload = payload_hex(hex);
   return m;
 }
 
 static void test_builders() {
   Message m = make_action(0x78DA1CD5, 0x0CCB3466, ACT_STOP);
   CHECK(m.type == PacketType::TWOWAY && m.dst == 0x0CCB3466);
-  CHECK(m.payload == from_hex("02030300"));
-  CHECK(make_move(1, 2, 20, -1).payload == from_hex("0204401400"));
-  CHECK(make_move(1, 2, -1, 90).payload == from_hex("020420005a"));
+  CHECK(m.payload == payload_hex("02030300"));
+  CHECK(make_move(1, 2, 20, -1).payload == payload_hex("0204401400"));
+  CHECK(make_move(1, 2, -1, 90).payload == payload_hex("020420005a"));
   CHECK(make_move(1, 2, -1, -1).payload.empty());
-  CHECK(make_read(1, 2, 1, REG_SENSITIVITY).payload == from_hex("050153"));
+  CHECK(make_read(1, 2, 1, REG_SENSITIVITY).payload == payload_hex("050153"));
 }
 
 static void test_incoming() {
@@ -188,13 +195,13 @@ static void test_incoming() {
   pair.type = PacketType::ACK;
   uint8_t code = 0;
   CHECK(parse_pair_reply(pair, code) && code == 0x03);
-  pair.payload = from_hex("0005");
+  pair.payload = payload_hex("0005");
   CHECK(parse_pair_reply(pair, code) && code == 0x05);
-  pair.payload = from_hex("00");                     // plain ACK
+  pair.payload = payload_hex("00");                     // plain ACK
   CHECK(!parse_pair_reply(pair, code));
-  pair.payload = from_hex("000300");
+  pair.payload = payload_hex("000300");
   CHECK(!parse_pair_reply(pair, code));
-  pair.payload = from_hex("0103");                   // not OP_STATUS
+  pair.payload = payload_hex("0103");                   // not OP_STATUS
   CHECK(!parse_pair_reply(pair, code));
   CHECK(!parse_pair_reply(reply_from_hex("0003"), code));  // right payload, but TWOWAY
 
@@ -278,7 +285,7 @@ static void test_decode_captures() {
     CHECK(m.type == PacketType::ONEWAY);
     CHECK(m.counter == c.counter);
     CHECK(m.src == 0x126CBB5E && m.dst == 0x126CBB5E && m.groups == 1);
-    CHECK(m.payload == from_hex("02020300"));
+    CHECK(m.payload == payload_hex("02020300"));
 
     // encode() must reproduce the exact bytes (without the CRC the radio dropped)
     auto again = encode(m, key);

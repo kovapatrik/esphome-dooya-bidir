@@ -4,7 +4,7 @@
 
 namespace esphome::dooya_bidir {
 
-static const char *const TAG = "dooya_bidir.button";
+ESPHOME_LOG_TAG(TAG, "dooya_bidir.button");
 
 void DooyaBidirButton::press_action() {
   if (this->dump_) {

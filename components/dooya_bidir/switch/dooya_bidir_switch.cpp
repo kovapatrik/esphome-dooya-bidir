@@ -4,7 +4,7 @@
 
 namespace esphome::dooya_bidir {
 
-static const char *const TAG = "dooya_bidir.switch";
+ESPHOME_LOG_TAG(TAG, "dooya_bidir.switch");
 
 void DooyaRepeaterSwitch::dump_config() {
   LOG_SWITCH("", "Dooya signal repeater", this);

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <bitset>
-#include <deque>
 #include <memory>
 #include <vector>
 
@@ -43,7 +42,7 @@ enum class Await : uint8_t {
 
 struct TxRequest {
   uint32_t dst{0};
-  std::vector<uint8_t> frame;  // encoded once, resent as-is on retry
+  Frame frame;  // encoded once, resent as-is on retry
   Await await{Await::NOTHING};
   uint8_t read_reg{0};      // for READ_REPLY
   bool is_move{false};      // queued moves to the same motor are replaced by newer ones
@@ -125,7 +124,6 @@ class DooyaBidir : public PollingComponent, public cc1101::CC1101Listener, publi
   void loop() override;
   void update() override;  // polls every motor
   void dump_config() override;
-  float get_setup_priority() const override { return setup_priority::DATA; }
 
   // cc1101::CC1101Listener
   void on_packet(const std::vector<uint8_t> &packet, float freq_offset, float rssi, uint8_t lqi) override;
@@ -159,7 +157,7 @@ class DooyaBidir : public PollingComponent, public cc1101::CC1101Listener, publi
 
  protected:
   void send_ack_(const Message &to);
-  bool transmit_frame_(const std::vector<uint8_t> &frame);
+  bool transmit_frame_(const Frame &frame);
   void transmit_in_flight_();
   void check_in_flight_(const Message &msg);
   void finish_in_flight_();
@@ -173,7 +171,8 @@ class DooyaBidir : public PollingComponent, public cc1101::CC1101Listener, publi
   std::vector<uint8_t> pair_codes_{0x03, 0x05, 0x09};
   CallbackManager<void(uint32_t, uint8_t, bool)> pair_callback_;
 
-  std::deque<TxRequest> queue_;
+  StaticRingBuffer<TxRequest, MAX_QUEUE> queue_;
+  std::vector<uint8_t> tx_buf_;  // transmit_packet() takes a vector: reserved once in setup(), reused
   optional<TxRequest> in_flight_;
   uint32_t sent_at_{0};
 };

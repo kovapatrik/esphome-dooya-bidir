@@ -4,7 +4,7 @@
 
 namespace esphome::dooya_bidir {
 
-static const char *const TAG = "dooya_bidir.select";
+ESPHOME_LOG_TAG(TAG, "dooya_bidir.select");
 
 static constexpr size_t OPTION_NORMAL = 0;
 static constexpr size_t OPTION_REVERSED = 1;

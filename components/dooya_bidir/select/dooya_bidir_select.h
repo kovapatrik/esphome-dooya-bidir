@@ -7,7 +7,7 @@
 namespace esphome::dooya_bidir {
 
 // Motor direction (REG_DIRECTION). Options: 0 = Normal, 1 = Reversed.
-class DooyaDirectionSelect : public select::Select, public Component, public DooyaDevice {
+class DooyaDirectionSelect final : public select::Select, public Component, public DooyaDevice {
  public:
   void dump_config() override;
   void on_refresh() override;

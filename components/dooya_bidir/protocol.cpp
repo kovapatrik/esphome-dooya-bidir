@@ -77,12 +77,12 @@ uint16_t crc16(const uint8_t *data, size_t len) {
 
 static constexpr size_t ENCRYPT_OFFSET = 3;  // length byte + flags stay readable
 
-static void put_u16(std::vector<uint8_t> &out, uint16_t v) {
+static void put_u16(Frame &out, uint16_t v) {
   out.push_back(static_cast<uint8_t>(v >> 8));
   out.push_back(static_cast<uint8_t>(v));
 }
 
-static void put_u32(std::vector<uint8_t> &out, uint32_t v) {
+static void put_u32(Frame &out, uint32_t v) {
   for (int i = 3; i >= 0; i--)
     out.push_back(static_cast<uint8_t>(v >> (8 * i)));
 }
@@ -101,14 +101,9 @@ void key_from_bytes(const uint8_t bytes[16], uint32_t key[4]) { std::memcpy(key,
 
 static bool has_counter(PacketType type) { return type != PacketType::ACK; }
 
-std::vector<uint8_t> encode(const Message &msg, const uint32_t key[4]) {
-  const size_t header = 1 + (has_counter(msg.type) ? HEADER_SIZE : ACK_HEADER_SIZE);
-  if (msg.payload.size() > MAX_PAYLOAD)
-    return {};
-  const size_t total = header + msg.payload.size() + CRC_SIZE;
-
-  std::vector<uint8_t> out;
-  out.reserve(total);
+Frame encode(const Message &msg, const uint32_t key[4]) {
+  // header + payload + CRC always fit: MAX_PAYLOAD leaves room for the largest header and the CRC
+  Frame out;
   out.push_back(0);  // length, filled in below
   put_u16(out, static_cast<uint16_t>(msg.type));
   if (has_counter(msg.type))
@@ -116,7 +111,8 @@ std::vector<uint8_t> encode(const Message &msg, const uint32_t key[4]) {
   put_u32(out, msg.src);
   put_u32(out, msg.dst);
   put_u16(out, msg.groups);
-  out.insert(out.end(), msg.payload.begin(), msg.payload.end());
+  for (uint8_t b : msg.payload)
+    out.push_back(b);
 
   switch (packet_encryption(msg.type)) {
     case Encryption::NONE:

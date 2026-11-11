@@ -84,6 +84,18 @@ button:
     motor_id: living_room
     action: favourite_2
     name: Living Room Favourite 2
+  - platform: dooya_bidir
+    motor_id: bed_room_1
+    action: favourite_1
+    name: Bed Room 1 Favourite 1
+  - platform: dooya_bidir
+    motor_id: bed_room_2
+    action: favourite_1
+    name: Bed Room 2 Favourite 1
+  - platform: dooya_bidir
+    motor_id: bed_room_3
+    action: favourite_1
+    name: Bed Room 3 Favourite 1
   # Also: favourite_3/4, save_favourite_1..4, delete_favourite_1..4
   - platform: dooya_bidir
     motor_id: living_room
@@ -143,6 +155,12 @@ binary_sensor:
       name: Living Room Connected
     rewind:
       name: Living Room Rewind at Obstacle
+
+switch:
+  - platform: dooya_bidir
+    motor_id: living_room
+    repeater:
+      name: Living Room Signal Repeater
 
 cover:
   - platform: dooya_bidir

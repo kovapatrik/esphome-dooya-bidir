@@ -10,3 +10,5 @@ __pycache__
 .ruff_cache
 .cache
 explore_results.txt
+
+.claude

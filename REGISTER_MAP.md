@@ -84,14 +84,14 @@ Example (limits before 2026-11-10): top `0x4FFFF410` (−3056), bottom `0x500000
 | 0x86 | `00` | ? | ❓ |
 | **0x87** | `1C` | **on/off settings, bitfield**: bit 3 (`08`) set/clear with actions `71`/`72`, bit 4 (`10`) `73`/`74`, bit 5 (`20`) `76`/`75`. Bit 2 (`04`) set/clear with `57`/`58`. Meaning of the bits unknown (not signal repeater, rewind or limit mode; flipping any single bit didn't change the power-on behaviour: 1 beep at power-off, one jiggle at power-on. Remaining candidates: jog mode, wall-switch mode). Original value `1C`, now `38` | ✅ |
 | 0x88–93 | `00 …` | ? | ❓ |
-| 0x94 | `02` | slot count/index? Doesn't match the 3 used slots | ❓ |
+| **0x94** | `02` | **number of remote slots** (slots 2–11); the bridge slot (1) isn't counted. Living room: 2 remotes → `02`, bedrooms: 3 → `03` (2026-11-11) | ✅ |
 | 0x95 | `00` | ? | ❓ |
 | **0x96–D7** | see below | **Controller table**: 11 slots of 6 bytes | ✅ |
 | 0xD8–DB | `00 00 00 00` | ? | ❓ |
 | 0xDC–DF | `FF FF FF FF` | ? (an extra empty slot without the group bytes?) | ❓ |
 | 0xE0–E5 | `01 F1 00 81 01 15` | changes on a power cycle: → `02 01 00 8B 02 16` (E0, E4, E5 +1). **0xE5 counts power cycles too** (`16` → `1A` after 4 more, like 0xF6). Maybe 0xE4–E5 is a 16-bit counter | ❓ |
 | 0xE6–EF | `00 …` | ? | ❓ |
-| 0xF0 | `00` → `01` | ? Changed between 19:41 and 19:52 on 2026-11-10 (action `2C` or the run to the top) | ❓ |
+| **0xF0** | `03` | **counts action `2C`**: +1 each time `2C` acts (`00` → `01` on 2026-11-10, `01` → `02` → `03` on 2026-11-11) | ✅ |
 | 0xF1–F5 | `00 …` | ? | ❓ |
 | **0xF6** | `1A` | **power-on counter**: +1 per power cycle (`1A` → `1B` → `1F` after 4 more) | ✅ |
 | 0xF7 | `00` | ? | ❓ |
@@ -99,16 +99,27 @@ Example (limits before 2026-11-10): top `0x4FFFF410` (−3056), bottom `0x500000
 
 ### Controller table (0x96–0xD7)
 
-Each slot is `address (4, big-endian)` + `group mask (2, big-endian)`. Empty slots are `FF FF FF FF 00 00`. There is no visible type byte: the bridge and the remote are stored the same way.
+Each slot is `address (4, big-endian)` + `group mask (2, big-endian)`. Empty slots are `FF FF FF FF 00 00`. There is no type byte, but **slot 1 is reserved for the bridge** and remotes use slots 2–11 (counted in 0x94). A remote's group mask is the channel the motor was paired on, one bit per channel (channel 1 = `0001`, 2 = `0002`, 3 = `0004`, …); a remote frame acts when its `groups` overlaps the mask (the "all channels" button sends `FFFF`). The bridge's mask is whatever its pair request sent (`0001`).
 
 | Slot | Addr | Address | Groups | Controller |
 |---|---|---|---|---|
 | 1 | 0x96–9B | `D51CDA78` | `0001` | this component (paired with action `13`, `groups 0001`) |
 | 2 | 0x9C–A1 | `126CBB5E` | `0001` | the remote, channel 1 |
-| 3 | 0xA2–A7 | `70925B00` | `0001` | unknown |
+| 3 | 0xA2–A7 | `70925B00` | `0001` | another remote, channel 1 |
 | 4–11 | 0xA8–D7 | `FFFFFFFF` | `0000` | empty |
+
+All four motors (2026-11-11):
+
+| Motor | 0x94 | Slot 1 (bridge) | Remote slots |
+|---|---|---|---|
+| Living Room `0CCB3466` | `02` | `D51CDA78` `0001` | `126CBB5E` `0001`, `70925B00` `0001` |
+| Bed Room 1 `47C95E5E` | `03` | `D51CDA78` `0001` | `268F59B3` `0002`, `126CBB5E` `0002`, `70925B00` `0002` |
+| Bed Room 2 `37B89A16` | `03` | `D51CDA78` `0001` | `268F59B3` `0004`, `126CBB5E` `0004`, `70925B00` `0004` |
+| Bed Room 3 `A36DAAC7` | `03` | `D51CDA78` `0001` | `268F59B3` `0008`, `126CBB5E` `0008`, `70925B00` `0008` |
+
+`126CBB5E`, `70925B00` and `268F59B3` are all remotes, with the blinds on channels 1–4 (`268F59B3` has no living room).
 
 Open questions:
 - **Does pairing with another `groups` value change slot 1's mask?** The pair request always used `groups 0001` so far.
 - **One bridge slot only?** The motor was paired to blindding (`78DA1CD5`) before this component (`D51CDA78`), but `78DA1CD5` is no longer in the table. Pairing a new bridge may replace the old one, while remotes get their own slots. Re-pairing the same bridge several times left a single `D51CDA78` entry.
-- **Group frames from the bridge** (`dst` = bridge, `groups FFFF`, one-way button or two-way action) were ignored, although the slot looks like the remote's. The remote's frames with the same layout work. Not yet tried: `groups 0001`, and a high counter.
+- **Group frames from the bridge are ignored** (`groups FFFF`/`0001`, one-way bursts copied from the remote, two-way, broadcast `dst`), although the slot looks like the remote's. See ACTIONS.md, "Group frames". Untested: pairing the bridge with another `groups` value.

@@ -5,20 +5,27 @@ packages:
 
 api:
   actions:
-    # Queue a raw payload to a motor. address: hex string, e.g. "0CCB3466"
+    # Queue a raw payload. address: hex string, e.g. "0CCB3466" (dst); src: "" = the bridge; groups/counter: header fields
     - action: send_payload
       variables:
         address: string
         payload: int[]
         twoway: bool
         retry: bool
+        groups: int
+        counter: int
+        src: string
       then:
         - lambda: |-
-            const uint32_t dst = strtoul(address.str().c_str(), nullptr, 16);
-            std::vector<uint8_t> bytes;
+            dooya_bidir::Message msg;
+            msg.type = twoway ? dooya_bidir::PacketType::TWOWAY : dooya_bidir::PacketType::ONEWAY;
+            msg.dst = strtoul(address.str().c_str(), nullptr, 16);
+            msg.src = strtoul(src.str().c_str(), nullptr, 16);  // empty: the bridge
+            msg.groups = groups;
+            msg.counter = counter;
             for (auto b : payload)
-              bytes.push_back(static_cast<uint8_t>(b));
-            id(dooya).send(dst, bytes, twoway, retry);
+              msg.payload.push_back(static_cast<uint8_t>(b));
+            id(dooya).send(std::move(msg), retry);
     # Register dump of a motor (logged, with the changes since the previous dump)
     - action: dump_registers
       variables:

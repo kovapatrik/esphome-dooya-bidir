@@ -96,6 +96,8 @@ Legend: ✅ confirmed · ⚠️ does something, meaning uncertain / risky · ✗
 
 **Favourites** (all confirmed 2026-11-10, available as buttons): save/delete come in pairs: `18`/`19` favourite 2, `1A`/`1B` favourite 3, `1C`/`1D` favourite 4. Favourite 1: `27` save, `26` delete (`25` also saves, not re-tested). Favourite 1 is the remote's middle position: P2, Stop, Stop changes exactly the same registers as `27` (0x2D–30, 0x46 bit 0, 0x20 → `E0`, 0x0C), confirmed 2026-11-10. Saving stores the current encoder position. Each step is a small jiggle with a status report. Go-to is `06` / `0B` / `0C` / `0D`. Saving favourite 1 clears the 0x46 bits of favourites 2–4, but their go-to keeps working.
 
+**Adjusting a limit deletes favourite 1** (2026-11-11): holding Up+Stop on the remote (start adjusting the upper limit) set favourite 1 (0x2D–30) to `4F FF FF FF`, cleared 0x46 to `00` and 0x20 `E0` → `C0`, like action `26`. Favourites 2–4 kept their positions, but their 0x46 bits were cleared too. Actions `2C`/`2D` (0x02 → `76`/`78`) probably enter the same mode, so they likely delete favourite 1 as well (not checked). Save favourite 1 again after adjusting a limit.
+
 `04`/`05` and `09`/`0A` all step about 1 %. The difference between "step" and "jog" is unknown.
 
 ## Still missing from bridge mode

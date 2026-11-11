@@ -68,6 +68,7 @@ class DooyaMotor : public Parented<DooyaBidir> {
   bool send_action(DooyaAction action);
   bool send_move(float position_percent);  // 0 = open, 100 = closed
   bool set_direction(DooyaDirection direction);
+  bool set_repeater(bool on);
   bool read(uint8_t reg, uint8_t len);
   bool read_position();                    // status + position (0x03-0x05)
   bool read_settings();                    // rewind + sensitivity (0x52-0x53)

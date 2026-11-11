@@ -220,6 +220,14 @@ static void test_incoming() {
   CHECK(apply_read_reply(r, st) == (FIELD_REWIND | FIELD_SENSITIVITY));
   CHECK(st.rewind == true && st.sensitivity == SENS_MEDIUM);
 
+  // 0x85: signal repeater = bit 3, other bits ignored
+  CHECK(parse_read_reply(reply_from_hex("04018508"), r));
+  CHECK(apply_read_reply(r, st) == FIELD_REPEATER);
+  CHECK(st.repeater == true);
+  CHECK(parse_read_reply(reply_from_hex("040185f7"), r));
+  CHECK(apply_read_reply(r, st) == FIELD_REPEATER);
+  CHECK(st.repeater == false);
+
   // 0x11-0x18: model "DM45EV/S"
   CHECK(parse_read_reply(reply_from_hex("040811444d343545562f53"), r));
   CHECK(apply_read_reply(r, st) == FIELD_MODEL);

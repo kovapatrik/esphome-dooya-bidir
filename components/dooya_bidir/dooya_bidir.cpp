@@ -168,6 +168,14 @@ bool DooyaMotor::set_direction(DooyaDirection direction) {
   return true;
 }
 
+// Read back, so the state follows what the motor really did
+bool DooyaMotor::set_repeater(bool on) {
+  if (!this->send_action(on ? ACT_REPEATER_ON : ACT_REPEATER_OFF))
+    return false;
+  this->read(REG_RADIO, 1);
+  return true;
+}
+
 void DooyaMotor::refresh() {
   this->last_polled_ = millis();
   this->polled_ = true;
@@ -326,7 +334,8 @@ bool DooyaBidir::pair() {
 bool DooyaBidir::send(Message msg, bool retry) {
   if (msg.payload.empty())
     return false;  // e.g. make_move() with nothing to do
-  msg.src = this->address_;
+  if (msg.src == 0)
+    msg.src = this->address_;  // exploration may send as another controller
   const uint32_t dst = msg.dst;
   const bool twoway = msg.type == PacketType::TWOWAY;
   const auto &payload = msg.payload;

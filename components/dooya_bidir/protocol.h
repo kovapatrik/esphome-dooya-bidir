@@ -30,7 +30,10 @@ enum DooyaReg : uint8_t {
   REG_FAVOURITE_MASK = 0x46,  // 1: bitmask of set favourites
   REG_REWIND = 0x52,          // 1: 00 off, 01 on (rewind at obstacle)
   REG_SENSITIVITY = 0x53,     // 1: DooyaSensitivity
+  REG_RADIO = 0x85,           // 1: bit 3 (REPEATER_BIT) = signal repeater, other bits unknown
 };
+
+static constexpr uint8_t REPEATER_BIT = 0x08;
 
 static constexpr uint8_t MODEL_LEN = 8;
 
@@ -96,6 +99,8 @@ enum DooyaAction : uint8_t {
   ACT_DELETE_FAVOURITE_4 = 0x1D,
   ACT_DELETE_FAVOURITE_1 = 0x26,
   ACT_SAVE_FAVOURITE_1 = 0x27,
+  ACT_REPEATER_ON = 0x59,  // signal repeater (REG_RADIO, REPEATER_BIT)
+  ACT_REPEATER_OFF = 0x5A,
 };
 
 enum class PacketType : uint16_t {
@@ -170,6 +175,7 @@ struct MotorState {
   std::optional<DooyaDirection> direction;
   std::optional<bool> rewind;
   std::optional<DooyaSensitivity> sensitivity;
+  std::optional<bool> repeater;  // signal repeater
   std::optional<std::string> model;  // e.g. "DM45EV/S"
 };
 
@@ -181,6 +187,7 @@ enum MotorField : uint8_t {
   FIELD_REWIND = 1 << 3,
   FIELD_SENSITIVITY = 1 << 4,
   FIELD_MODEL = 1 << 5,
+  FIELD_REPEATER = 1 << 6,
 };
 
 // Updates every field whose register(s) the reply covers. Returns the MotorField bits it updated (0 = none).

@@ -312,6 +312,10 @@ uint8_t apply_read_reply(const ReadReply &reply, MotorState &state) {
     state.sensitivity = static_cast<DooyaSensitivity>(at(REG_SENSITIVITY));
     updated |= FIELD_SENSITIVITY;
   }
+  if (covers(REG_RADIO, 1)) {
+    state.repeater = (at(REG_RADIO) & REPEATER_BIT) != 0;
+    updated |= FIELD_REPEATER;
+  }
   if (covers(REG_MODEL, MODEL_LEN)) {
     // ASCII, padded with NULs or spaces
     std::string model(reinterpret_cast<const char *>(&reply.data[REG_MODEL - reply.reg]), MODEL_LEN);

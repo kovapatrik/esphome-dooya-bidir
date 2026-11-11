@@ -103,6 +103,21 @@ button:
     name: Living Room Save Favourite 1
     entity_category: config
   - platform: dooya_bidir
+    motor_id: bed_room_1
+    action: save_favourite_1
+    name: Bed Room 1 Save Favourite 1
+    entity_category: config
+  - platform: dooya_bidir
+    motor_id: bed_room_2
+    action: save_favourite_1
+    name: Bed Room 2 Save Favourite 1
+    entity_category: config
+  - platform: dooya_bidir
+    motor_id: bed_room_3
+    action: save_favourite_1
+    name: Bed Room 3 Save Favourite 1
+    entity_category: config
+  - platform: dooya_bidir
     motor_id: living_room
     action: delete_favourite_1
     name: Living Room Delete Favourite 1

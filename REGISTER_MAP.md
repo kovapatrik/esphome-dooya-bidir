@@ -91,7 +91,7 @@ Example (limits before 2026-11-10): top `0x4FFFF410` (−3056), bottom `0x500000
 | 0xDC–DF | `FF FF FF FF` | ? (an extra empty slot without the group bytes?) | ❓ |
 | 0xE0–E5 | `01 F1 00 81 01 15` | changes on a power cycle: → `02 01 00 8B 02 16` (E0, E4, E5 +1). **0xE5 counts power cycles too** (`16` → `1A` after 4 more, like 0xF6). Maybe 0xE4–E5 is a 16-bit counter | ❓ |
 | 0xE6–EF | `00 …` | ? | ❓ |
-| **0xF0** | `03` | **counts action `2C`**: +1 each time `2C` acts (`00` → `01` on 2026-11-10, `01` → `02` → `03` on 2026-11-11) | ✅ |
+| **0xF0** | `05` | **counts "adjust upper limit"**: +1 each time action `2C` acts or the remote's Up+Stop is held to start adjusting the upper limit (`00` → `01` on 2026-11-10, `01` → `02` → `03` → `04` with `2C` on 2026-11-11, `04` → `05` with Up+Stop on 2026-11-13) | ✅ |
 | 0xF1–F5 | `00 …` | ? | ❓ |
 | **0xF6** | `1A` | **power-on counter**: +1 per power cycle (`1A` → `1B` → `1F` after 4 more) | ✅ |
 | 0xF7 | `00` | ? | ❓ |

@@ -1,5 +1,16 @@
 esphome:
   name: dooya-test
+  friendly_name: Dooya Bridge
+  # One Home Assistant device per blind; entities join one with device_id
+  devices:
+    - id: living_room_device
+      name: Living Room Blind
+    - id: bed_room_1_device
+      name: Bed Room 1 Blind
+    - id: bed_room_2_device
+      name: Bed Room 2 Blind
+    - id: bed_room_3_device
+      name: Bed Room 3 Blind
 
 api:
   encryption:
@@ -78,115 +89,140 @@ button:
     name: Pair blind
   - platform: dooya_bidir
     motor_id: living_room
+    device_id: living_room_device
     action: favourite_1
-    name: Living Room Favourite 1
+    name: Favourite 1
   - platform: dooya_bidir
     motor_id: living_room
+    device_id: living_room_device
     action: favourite_2
-    name: Living Room Favourite 2
+    name: Favourite 2
   - platform: dooya_bidir
     motor_id: bed_room_1
+    device_id: bed_room_1_device
     action: favourite_1
-    name: Bed Room 1 Favourite 1
+    name: Favourite 1
   - platform: dooya_bidir
     motor_id: bed_room_2
+    device_id: bed_room_2_device
     action: favourite_1
-    name: Bed Room 2 Favourite 1
+    name: Favourite 1
   - platform: dooya_bidir
     motor_id: bed_room_3
+    device_id: bed_room_3_device
     action: favourite_1
-    name: Bed Room 3 Favourite 1
+    name: Favourite 1
   # Also: favourite_3/4, save_favourite_1..4, delete_favourite_1..4
   - platform: dooya_bidir
     motor_id: living_room
+    device_id: living_room_device
     action: save_favourite_1
-    name: Living Room Save Favourite 1
+    name: Save Favourite 1
     entity_category: config
   - platform: dooya_bidir
     motor_id: bed_room_1
+    device_id: bed_room_1_device
     action: save_favourite_1
-    name: Bed Room 1 Save Favourite 1
+    name: Save Favourite 1
     entity_category: config
   - platform: dooya_bidir
     motor_id: bed_room_2
+    device_id: bed_room_2_device
     action: save_favourite_1
-    name: Bed Room 2 Save Favourite 1
+    name: Save Favourite 1
     entity_category: config
   - platform: dooya_bidir
     motor_id: bed_room_3
+    device_id: bed_room_3_device
     action: save_favourite_1
-    name: Bed Room 3 Save Favourite 1
+    name: Save Favourite 1
     entity_category: config
   - platform: dooya_bidir
     motor_id: living_room
+    device_id: living_room_device
     action: delete_favourite_1
-    name: Living Room Delete Favourite 1
+    name: Delete Favourite 1
     entity_category: config
   - platform: dooya_bidir
     motor_id: living_room
+    device_id: living_room_device
     action: step_up
-    name: Living Room Step Up
+    name: Step Up
   - platform: dooya_bidir
     motor_id: living_room
+    device_id: living_room_device
     action: step_down
-    name: Living Room Step Down
+    name: Step Down
   - platform: dooya_bidir
     motor_id: living_room
+    device_id: living_room_device
     action: dump_registers
-    name: Living Room Dump Registers
+    name: Dump Registers
     entity_category: diagnostic
   - platform: dooya_bidir
     motor_id: living_room
+    device_id: living_room_device
     action: dump_registers
     first: 0x40
     last: 0x5F
-    name: Living Room Dump Settings
+    name: Dump Settings
     entity_category: diagnostic
 
 select:
   - platform: dooya_bidir
     motor_id: living_room
     direction:
-      name: Living Room Direction
+      name: Direction
+      device_id: living_room_device
 
 sensor:
   - platform: dooya_bidir
     motor_id: living_room
     rssi:
-      name: Living Room RSSI
+      name: RSSI
+      device_id: living_room_device
 
 text_sensor:
   - platform: dooya_bidir
     motor_id: living_room
     model:
-      name: Living Room Model
+      name: Model
+      device_id: living_room_device
     sensitivity:
-      name: Living Room Obstacle Sensitivity
+      name: Obstacle Sensitivity
+      device_id: living_room_device
 
 binary_sensor:
   - platform: dooya_bidir
     motor_id: living_room
     connected:
-      name: Living Room Connected
+      name: Connected
+      device_id: living_room_device
     rewind:
-      name: Living Room Rewind at Obstacle
+      name: Rewind at Obstacle
+      device_id: living_room_device
 
 switch:
   - platform: dooya_bidir
     motor_id: living_room
     repeater:
-      name: Living Room Signal Repeater
+      name: Signal Repeater
+      device_id: living_room_device
 
 cover:
   - platform: dooya_bidir
     motor_id: living_room
-    name: Living Room Blind
+    device_id: living_room_device
+    name: None
   - platform: dooya_bidir
     motor_id: bed_room_1
-    name: Bed Room 1 Blind
+    device_id: bed_room_1_device
+    name: None
   - platform: dooya_bidir
     motor_id: bed_room_2
-    name: Bed Room 2 Blind
+    device_id: bed_room_2_device
+    name: None
   - platform: dooya_bidir
     motor_id: bed_room_3
-    name: Bed Room 3 Blind
+    device_id: bed_room_3_device
+    name: None

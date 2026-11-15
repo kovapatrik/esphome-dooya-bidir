@@ -106,6 +106,8 @@ All of them take `motor_id`.
 | `text_sensor` | `model` | Model name stored in the motor, e.g. `DM45EV/S` |
 | `text_sensor` | `sensitivity` | Obstacle sensitivity: High, Medium or Low (change it with the remote: P2, Stop, Down) |
 
+To show each blind as its own device in Home Assistant, list the devices under `esphome: devices:` and set `device_id:` on each entity. For `select`, `sensor`, `text_sensor`, `binary_sensor` and `switch`, put it on the nested entity (`direction:`, `rssi:` and so on). Home Assistant puts the device name in front of the entity names, so keep those short; `name: None` on the cover makes it the device's main entity. [example.yaml](example.yaml) does this for all four blinds.
+
 To move several blinds together, group their covers or buttons in Home Assistant. The motors ignore group commands from a bridge, so the component sends one command per motor; they start within about 0.1 s of each other.
 
 ## Protocol notes

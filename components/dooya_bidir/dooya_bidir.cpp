@@ -476,10 +476,7 @@ bool DooyaBidir::transmit_frame_(const Frame &frame) {
   this->tx_buf_.assign(frame.begin(), frame.end());  // within the reserved capacity: no allocation
   this->parent_->set_packet_length(static_cast<uint8_t>(frame.size()));
   auto err = this->parent_->transmit_packet(this->tx_buf_);
-  // transmit_packet() already re-entered RX with the fixed-length settings. Restore PKTLEN to the maximum
-  // (in variable-length mode it's the largest accepted packet), switch back to variable length, and
-  // re-enter RX through IDLE so the restored settings apply.
-  this->parent_->set_packet_length(255);
+  this->parent_->set_packet_length(static_cast<uint8_t>(MAX_BODY));
   this->parent_->set_packet_length(0);
   this->parent_->begin_rx();
   return err == cc1101::CC1101Error::NONE;
